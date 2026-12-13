@@ -634,5 +634,23 @@
     "profIndex": "Technician Proficiency Index",
     "completedRepairs": "Completed Repairs",
     "marketSharePDF": "Market Share (Device Brands)"
+  },
+  "auth": {
+    "branchHeading": "සෑම ශාඛාවක් සඳහාම එක් පද්ධතියක්",
+    "branchSubheading": "ඔබේ අලුත්වැඩියා ක්‍රියාවලිය, තොග සහ විකුණුම් එක් ඒකාබද්ධ පුවරුවකින් කළමනාකරණය කරන්න.",
+    "welcomeBack": "නැවත සාදරයෙන් පිළිගනිමු",
+    "signInSubtitle": "ඔබේ ශාඛාවට පිවිසීමට පුරනය වන්න",
+    "emailLabel": "විද්‍යුත් තැපැල් ලිපිනය",
+    "passwordLabel": "මුරපදය",
+    "rememberMe": "මාව මතක තබා ගන්න",
+    "forgotPassword": "මුරපදය අමතකද?",
+    "signIn": "පුරනය වන්න",
+    "signingIn": "පුරනය වෙමින්...",
+    "needAccess": "ප්‍රවේශය අවශ්‍යද?",
+    "signup": "ලියාපදිංචි වන්න",
+    "poweredBy": "Powered by Futura Solutions",
+    "pendingTitle": "ගිණුම අනුමැතිය අපේක්ෂාවෙන් පවතී",
+    "pendingSubtitle": "ඔබේ ශාඛා වැඩබිමට ප්‍රවේශ වීමට පෙර පරිපාලක අනුමැතිය අවශ්‍ය වේ.",
+    "backToSignIn": "පුරනය වීම වෙත ආපසු යන්න"
   }
 }

@@ -59,7 +59,7 @@ export const ForgotPassword: React.FC<ForgotPasswordProps> = ({ onSubmit }) => {
               .
             </p>
           </div>
-          <Link href="/auth/login" className="text-[#4F46E5] font-semibold hover:underline">
+          <Link href="/login" className="text-[#4F46E5] font-semibold hover:underline">
             Back to Sign In
           </Link>
         </div>
@@ -108,7 +108,7 @@ export const ForgotPassword: React.FC<ForgotPasswordProps> = ({ onSubmit }) => {
 
       <div className="mt-6 pt-6 border-t border-gray-200">
         <Link
-          href="/auth/login"
+          href="/login"
           className="flex items-center justify-center text-gray-600 hover:text-gray-900 font-semibold gap-2"
         >
           <ArrowLeft className="w-4 h-4" />

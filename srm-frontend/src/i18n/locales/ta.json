@@ -633,5 +633,23 @@
     "profIndex": "Technician Proficiency Index",
     "completedRepairs": "Completed Repairs",
     "marketSharePDF": "Market Share (Device Brands)"
+  },
+  "auth": {
+    "branchHeading": "ஒவ்வொரு கிளைக்கும் ஒரே அமைப்பு",
+    "branchSubheading": "உங்கள் பழுதுபார்ப்பு பணிப்பாய்வு, சரக்கு மற்றும் விற்பனையை ஒரே டாஷ்போர்டில் நிர்வகிக்கவும்.",
+    "welcomeBack": "மீண்டும் வருக",
+    "signInSubtitle": "உங்கள் கிளைக்குச் செல்ல உள்நுழையவும்",
+    "emailLabel": "மின்னஞ்சல் முகவரி",
+    "passwordLabel": "கடவுச்சொல்",
+    "rememberMe": "என்னை நினைவில் கொள்க",
+    "forgotPassword": "கடவுச்சொல் மறந்துவிட்டதா?",
+    "signIn": "உள்நுழைக",
+    "signingIn": "உள்நுழைகிறது...",
+    "needAccess": "அணுகல் தேவையா?",
+    "signup": "பதிவு செய்க",
+    "poweredBy": "Powered by Futura Solutions",
+    "pendingTitle": "கணக்கு ஒப்புதலுக்காகக் காத்திருக்கிறது",
+    "pendingSubtitle": "உங்கள் கிளைப் பணியிடத்தை அணுகுவதற்கு முன்பு நிர்வாகியின் ஒப்புதல் தேவை.",
+    "backToSignIn": "உள்நுழைவுக்குத் திரும்புக"
   }
 }

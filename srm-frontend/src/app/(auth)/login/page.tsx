@@ -1,67 +1,55 @@
 'use client';
 
+import React from 'react';
+import { useTranslation } from 'react-i18next';
 import LoginForm from '@/components/LoginForm/LoginForm';
 import LoginSidebar from '@/components/LoginSidebar/LoginSidebar';
-import { AuthLogo } from '@/components/common/auth-logo';
-
-import img1 from '../../../../public/login img 1.jpeg';
-import img2 from '../../../../public/login img 2.png';
-import img3 from '../../../../public/login img 3.png';
+import { LanguageSwitcher } from '@/components/common/language-switcher';
+import { useIsMounted } from '@/hooks/useIsMounted';
 
 export default function LoginPage() {
-  // Provided local assets for the carousel via Static Imports to resolve spaces
-  const carouselSlides = [
-    {
-      id: 'slide-1',
-      imageUrl: img1,
-      alt: 'Hardware Technician Workspace',
-    },
-    {
-      id: 'slide-2',
-      imageUrl: img2,
-      alt: 'System Customization',
-    },
-    {
-      id: 'slide-3',
-      imageUrl: img3,
-      alt: 'System Architecture',
-    },
-  ];
+  const { t } = useTranslation();
+  const mounted = useIsMounted();
 
-  const testimonial = {
-    quote:
-      '"ServicePro has transformed how we manage repairs. Our efficiency increased by 40% in just 3 months!"',
-    author: 'Michael Chen',
-    company: 'TechFix Solutions',
-    // Using a reliable ui-avatars fallback that generates a beautiful colored initial profile
-    imageUrl:
-      'https://ui-avatars.com/api/?name=Michael+Chen&background=6366f1&color=fff&size=128',
-  };
+  const heading = mounted
+    ? t('auth.branchHeading', 'One system for every branch')
+    : 'One system for every branch';
+  const subheading = mounted
+    ? t(
+        'auth.branchSubheading',
+        'Manage your repair workflow, inventory, and point of sale from a single unified dashboard.',
+      )
+    : 'Manage your repair workflow, inventory, and point of sale from a single unified dashboard.';
 
   return (
-    <div className="flex min-h-screen lg:h-screen w-full bg-white lg:overflow-hidden">
-      {/* Dynamic Visual Sidebar - Hidden on Mobile/Tablet */}
-      <div className="hidden lg:flex lg:w-1/2 relative h-full shrink-0">
-        <LoginSidebar
-          logoUrl="" // Will use pure Icon inside component
-          carouselSlides={carouselSlides}
-          testimonial={testimonial}
-          heading="Streamline Your Repair Business"
-          subheading="Manage repairs, track inventory, and delight customers all in one place"
-        />
+    <div className="flex min-h-screen w-full bg-[#FCFDFE] lg:grid lg:grid-cols-2">
+      {/* Left Panel - Desktop only */}
+      <div className="hidden lg:block lg:min-h-screen">
+        <LoginSidebar heading={heading} subheading={subheading} />
       </div>
 
-      {/* Authentication Form Half */}
-      <div className="flex-1 flex flex-col items-center justify-center p-6 sm:p-12 lg:p-12 xl:p-16 bg-white relative overflow-y-auto w-full h-full">
-        {/* Logo at the top for Mobile/Tablet */}
-        <div className="lg:hidden mb-12">
-          <AuthLogo />
+      {/* Right Panel - Auth Form */}
+      <main className="relative flex flex-1 flex-col justify-center overflow-hidden bg-[#FCFDFE] px-6 py-12 sm:px-10">
+        {/* Ambient Decorative Blur Orbs */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -left-32 -top-32 h-[300px] w-[300px] rounded-full bg-[#D9E7E8] opacity-70 blur-[100px]"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -bottom-24 -right-20 h-[380px] w-[380px] rounded-full bg-[#89D0D6] opacity-25 blur-[120px]"
+        />
+
+        {/* Top-right Language Switcher */}
+        <div className="absolute right-4 top-4 z-20 sm:right-6 sm:top-5">
+          <LanguageSwitcher />
         </div>
 
-        <div className="w-full max-w-[420px]">
+        {/* Form Container */}
+        <div className="relative z-10 w-full py-4">
           <LoginForm />
         </div>
-      </div>
+      </main>
     </div>
   );
 }
