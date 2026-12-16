@@ -1,211 +1,393 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
+import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Mail, Lock, Eye, EyeOff, ArrowRight } from 'lucide-react';
-
-import { useLoginMutation } from '@/services/api/authApiSlice';
 import { useDispatch } from 'react-redux';
+import { useTranslation } from 'react-i18next';
+import { AlertCircle, ArrowRight, Check, Eye, EyeOff, Loader2, Lock, Mail } from 'lucide-react';
 import { setCredentials } from '@/store/slices/authSlice';
-import { toast } from 'sonner';
+import { useIsMounted } from '@/hooks/useIsMounted';
+import {
+  authenticateUser,
+  REMEMBER_ME_PREF_KEY,
+  REMEMBERED_EMAIL_KEY,
+} from '@/lib/auth/signInService';
+import {
+  type SignInFieldErrors,
+  validateSignInField,
+  validateSignInForm,
+} from '@/lib/auth/signInSchema';
 
-export default function LoginForm() {
+function readSavedEmail(mounted: boolean): string {
+  if (!mounted || typeof window === 'undefined') return '';
+  return window.localStorage.getItem(REMEMBERED_EMAIL_KEY) ?? '';
+}
+
+function readSavedRememberPref(mounted: boolean): boolean {
+  if (!mounted || typeof window === 'undefined') return true;
+  return window.localStorage.getItem(REMEMBER_ME_PREF_KEY) !== 'false';
+}
+
+function LoginFormContent({ mounted }: { mounted: boolean }) {
   const router = useRouter();
   const dispatch = useDispatch();
-  const [login, { isLoading }] = useLoginMutation();
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
-  const [rememberMe, setRememberMe] = useState(false);
-  const [error, setError] = useState('');
+  const { t } = useTranslation();
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const emailId = useId();
+  const emailErrorId = useId();
+  const passwordId = useId();
+  const passwordErrorId = useId();
+  const rememberId = useId();
+  const formErrorId = useId();
+
+  const passwordInputRef = useRef<HTMLInputElement | null>(null);
+  const redirectSafetyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const [email, setEmail] = useState(() => readSavedEmail(mounted));
+  const [password, setPassword] = useState('');
+  const [rememberMe, setRememberMe] = useState(() => readSavedRememberPref(mounted));
+  const [showPassword, setShowPassword] = useState(false);
+
+  const [fieldErrors, setFieldErrors] = useState<SignInFieldErrors>({});
+  const [touched, setTouched] = useState<{ email: boolean; password: boolean }>({
+    email: false,
+    password: false,
+  });
+  const [formError, setFormError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  useEffect(() => {
+    return () => {
+      if (redirectSafetyTimerRef.current) {
+        clearTimeout(redirectSafetyTimerRef.current);
+      }
+    };
+  }, []);
+
+  const labelText = (key: string, fallback: string) => (mounted ? t(key, fallback) : fallback);
+
+  const handleEmailChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const nextValue = e.target.value;
+    setEmail(nextValue);
+    if (formError) setFormError(null);
+    if (touched.email || fieldErrors.email) {
+      const nextErr = validateSignInField('email', nextValue);
+      setFieldErrors((prev) => ({ ...prev, email: nextErr }));
+    }
+  };
+
+  const handlePasswordChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const nextValue = e.target.value;
+    setPassword(nextValue);
+    if (formError) setFormError(null);
+    if (touched.password || fieldErrors.password) {
+      const nextErr = validateSignInField('password', nextValue);
+      setFieldErrors((prev) => ({ ...prev, password: nextErr }));
+    }
+  };
+
+  const handleBlur = (field: 'email' | 'password') => {
+    setTouched((prev) => ({ ...prev, [field]: true }));
+    const value = field === 'email' ? email : password;
+    const err = validateSignInField(field, value);
+    setFieldErrors((prev) => ({ ...prev, [field]: err }));
+  };
+
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    setError('');
+    if (isSubmitting) return;
+
+    setFormError(null);
+    setTouched({ email: true, password: true });
+
+    const validation = validateSignInForm({ email, password, rememberMe });
+    if (!validation.success || !validation.data) {
+      setFieldErrors(validation.fieldErrors);
+      return;
+    }
+
+    setFieldErrors({});
+    setIsSubmitting(true);
 
     try {
-      const result = await login({ email, password }).unwrap();
-      
-      // Save token to cookie for the middleware
-      document.cookie = `token=${result.accessToken}; path=/; max-age=86400; SameSite=Lax`;
-      
-      dispatch(setCredentials({
-        user: result.user,
-        accessToken: result.accessToken,
-      }));
+      const result = await authenticateUser(validation.data);
 
-      if (result?.user?.department || result?.user?.dept) {
-        localStorage.setItem('staff_dept', result.user.department || result.user.dept);
+      if (result.outcome === 'SUCCESS') {
+        dispatch(
+          setCredentials({
+            user: result.user,
+            accessToken: result.accessToken,
+          }),
+        );
+        redirectSafetyTimerRef.current = setTimeout(() => {
+          setIsSubmitting(false);
+        }, 6000);
+        router.replace(result.redirectTo);
+        return;
       }
 
-      // Role-based routing
-      const role = result.user.role;
-      if (role === 'ADMIN') {
-        window.location.href = '/admin/dashboard';
-      } else if (role === 'MANAGER') {
-        window.location.href = '/manager/dashboard';
-      } else if (role === 'TECHNICIAN') {
-        const dept = (result.user.department || result.user.dept || 'repair').toLowerCase();
-        window.location.href = `/technician/${dept}/dashboard`;
-      } else if (role === 'CUSTOMER') {
-        window.location.href = '/customer/dashboard';
-      } else {
-        window.location.href = '/admin/dashboard';
+      if (result.outcome === 'PENDING_APPROVAL') {
+        setPassword('');
+        redirectSafetyTimerRef.current = setTimeout(() => {
+          setIsSubmitting(false);
+        }, 6000);
+        router.replace(result.redirectTo);
+        return;
       }
-    } catch (err: any) {
-      console.error('[LoginForm] Login error:', err);
-      setError(err.data?.message || 'Invalid email or password. Please try again.');
-      toast.error('Login failed');
+
+      if (result.clearPassword) {
+        setPassword('');
+      }
+      setFormError(result.message);
+      setIsSubmitting(false);
+
+      if (result.clearPassword) {
+        requestAnimationFrame(() => {
+          passwordInputRef.current?.focus();
+        });
+      }
+    } catch {
+      setPassword('');
+      setFormError('Unable to sign in right now. Please try again.');
+      setIsSubmitting(false);
     }
   };
 
   return (
-    <div className="w-full">
-      <div className="mb-8">
-        <h1 className="text-[32px] font-bold text-[#1a1c29] tracking-tight mb-2">Welcome back</h1>
-        <p className="text-[15px] text-[#6b7280]">Sign in to your account to continue</p>
-      </div>
-
-      <form onSubmit={handleSubmit} className="space-y-5">
-        
-        {/* Email Field */}
-        <div className="space-y-1.5">
-          <label htmlFor="email" className="block text-[13px] font-bold text-[#374151]">
-            Email address
-          </label>
-          <div className="relative">
-            <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
-              <Mail className="h-4 w-4 text-[#9ca3af]" />
-            </div>
-            <input
-              id="email"
-              type="email"
-              placeholder="Email"
-              className="w-full pl-11 pr-4 py-3 rounded-xl border border-[#e5e7eb] bg-white text-[14px] text-[#1f2937] focus:outline-none focus:ring-2 focus:ring-[#8B8DF2]/50 focus:border-[#8B8DF2] transition-colors"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              required
-            />
-          </div>
-        </div>
-
-        {/* Password Field */}
-        <div className="space-y-1.5">
-          <label htmlFor="password" className="block text-[13px] font-bold text-[#374151]">
-            Password
-          </label>
-          <div className="relative">
-            <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
-              <Lock className="h-4 w-4 text-[#9ca3af]" />
-            </div>
-            <input
-              id="password"
-              type={showPassword ? 'text' : 'password'}
-              placeholder="Password"
-              className="w-full pl-11 pr-12 py-3 rounded-xl border border-[#e5e7eb] bg-white text-[14px] text-[#1f2937] focus:outline-none focus:ring-2 focus:ring-[#8B8DF2]/50 focus:border-[#8B8DF2] transition-colors"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              required
-            />
-            <button
-              type="button"
-              className="absolute inset-y-0 right-0 pr-4 flex items-center text-[#9ca3af] hover:text-[#6b7280] focus:outline-none"
-              onClick={() => setShowPassword(!showPassword)}
-            >
-              {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-            </button>
-          </div>
-        </div>
-
-        {/* Options */}
-        <div className="flex items-center justify-between pt-1">
-          <label className="flex items-center gap-2.5 cursor-pointer group">
-            <div className="relative flex items-center">
-              <input
-                type="checkbox"
-                checked={rememberMe}
-                onChange={(e) => setRememberMe(e.target.checked)}
-                className="peer h-[18px] w-[18px] appearance-none rounded border-2 border-[#D1D5DB] bg-white checked:border-[#4F46E5] checked:bg-[#4F46E5] focus:outline-none focus:ring-2 focus:ring-[#4F46E5]/30 focus:ring-offset-1 transition-all cursor-pointer"
-              />
-              <svg
-                className="pointer-events-none absolute h-3.5 w-3.5 text-white opacity-0 peer-checked:opacity-100 left-[2px] top-[2px] transition-opacity"
-                xmlns="http://www.w3.org/2000/svg"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="4"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <polyline points="20 6 9 17 4 12" />
-              </svg>
-            </div>
-            <span className="text-[13px] font-medium text-[#6b7280] group-hover:text-[#4b5563] transition-colors">Remember me</span>
-          </label>
-          <Link href="/forgot-password" data-ignore className="text-[13px] font-semibold text-[#4F46E5] hover:text-[#4338CA] hover:underline transition-colors">
-            Forgot password?
-          </Link>
-        </div>
-
-        {/* Error State */}
-        {error && (
-          <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-600 text-sm font-medium">
-            {error}
-          </div>
-        )}
-
-        {/* Submit */}
-        <button
-          type="submit"
-          disabled={isLoading}
-          className="w-full py-3.5 mt-2 rounded-[10px] bg-[#4F46E5] hover:bg-[#4338CA] text-white font-semibold text-[15px] flex items-center justify-center gap-2 shadow-md shadow-[#4F46E5]/20 transition-all disabled:opacity-70 disabled:cursor-not-allowed"
+    <div className="w-full max-w-[420px] mx-auto flex flex-col items-center">
+      {/* SmartGen Logo */}
+      <div className="mb-6 flex items-center justify-center">
+        <Link
+          href="/"
+          aria-label="SmartGen Home"
+          className="inline-flex items-center justify-center rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#02A9B7] focus-visible:ring-offset-2"
         >
-          {isLoading ? 'Signing in...' : 'Sign in'}
-           <ArrowRight className="w-4 h-4" />
-        </button>
-      </form>
-
-      {/* Social Divider */}
-      <div className="relative my-8">
-        <div className="absolute inset-0 flex items-center">
-          <div className="w-full border-t border-[#e5e7eb]"></div>
-        </div>
-        <div className="relative flex justify-center text-sm">
-          <span className="px-4 bg-white text-[13px] font-medium text-[#9ca3af]">or continue with</span>
-        </div>
+          <Image
+            src="/smartgen-logo.png"
+            alt="SmartGen"
+            width={263}
+            height={88}
+            priority
+            className="h-[64px] sm:h-[72px] w-auto object-contain"
+          />
+        </Link>
       </div>
 
-      {/* Social Providers */}
-      <div className="grid grid-cols-2 gap-4">
-        <button type="button" className="flex justify-center items-center gap-2 py-2.5 px-4 rounded-xl border border-[#e5e7eb] bg-white hover:bg-[#f9fafb] text-[#374151] text-[13px] font-semibold transition-colors">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
-            <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4" />
-            <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853" />
-            <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" fill="#FBBC05" />
-            <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335" />
-          </svg>
-          Google
-        </button>
-        <button type="button" className="flex justify-center items-center gap-2 py-2.5 px-4 rounded-xl border border-[#e5e7eb] bg-white hover:bg-[#f9fafb] text-[#374151] text-[13px] font-semibold transition-colors">
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
-            <rect x="1" y="1" width="9" height="9" fill="#F25022" />
-            <rect x="14" y="1" width="9" height="9" fill="#00A4EF" />
-            <rect x="1" y="14" width="9" height="9" fill="#7FBA00" />
-            <rect x="14" y="14" width="9" height="9" fill="#FFB900" />
-          </svg>
-          Microsoft
-        </button>
-      </div>
-
-      <div className="mt-8 text-center">
-        <p className="text-[13px] font-medium text-[#6b7280]">
-          Don't have an account?{' '}
-          <Link href="/signup" className="text-[#4F46E5] font-bold hover:underline transition-all">
-            Sign up
-          </Link>
+      {/* Heading */}
+      <div className="text-center mb-7">
+        <h1 className="text-[28px] font-bold leading-[34px] text-[#038593]">
+          {labelText('auth.welcomeBack', 'Welcome back')}
+        </h1>
+        <p className="mt-2 text-[15px] font-normal leading-[22px] tracking-[0.001em] text-[#656062]">
+          {labelText('auth.signInSubtitle', 'Sign in to continue to your branch')}
         </p>
       </div>
+
+      {/* Sign in Card */}
+      <div className="w-full rounded-[20px] border border-[#D9E7E8] bg-white p-6 sm:p-[25px] shadow-[0_8px_24px_rgba(3,133,147,0.08)]">
+        <form
+          onSubmit={handleSubmit}
+          method="post"
+          noValidate
+          aria-describedby={formError ? formErrorId : undefined}
+          className="space-y-4"
+        >
+          {/* Generic / Status Error Banner */}
+          {formError && (
+            <div
+              id={formErrorId}
+              role="alert"
+              aria-live="assertive"
+              className="flex items-start gap-2.5 rounded-[12px] border border-[#FECACA] bg-[#FEF2F2] px-3.5 py-3 text-[13px] font-medium leading-[18px] text-[#B91C1C]"
+            >
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#DC2626]" aria-hidden="true" />
+              <span>{formError}</span>
+            </div>
+          )}
+
+          {/* Email Field */}
+          <div>
+            <label
+              htmlFor={emailId}
+              className="mb-2 block text-[13px] font-semibold leading-[20px] text-[#656062]"
+            >
+              {labelText('auth.emailLabel', 'Email address')}
+            </label>
+            <div className="relative">
+              <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-4">
+                <Mail className="h-[18px] w-[18px] text-[#656062]" aria-hidden="true" />
+              </div>
+              <input
+                id={emailId}
+                name="email"
+                type="email"
+                inputMode="email"
+                autoComplete="email"
+                placeholder="name@company.com"
+                value={email}
+                onChange={handleEmailChange}
+                onBlur={() => handleBlur('email')}
+                disabled={isSubmitting}
+                aria-invalid={Boolean(fieldErrors.email)}
+                aria-describedby={fieldErrors.email ? emailErrorId : undefined}
+                className={`h-[52px] w-full rounded-[14px] border bg-[#FCFDFE] pl-[46px] pr-4 text-[14px] sm:text-[15px] text-[#1F2937] placeholder:text-[#9CA3AF] transition-colors focus:outline-none focus:ring-2 disabled:opacity-70 ${
+                  fieldErrors.email
+                    ? 'border-[#DC2626] focus:border-[#DC2626] focus:ring-[#DC2626]/20'
+                    : 'border-[#D9E7E8] focus:border-[#038593] focus:ring-[#02A9B7]/25'
+                }`}
+              />
+            </div>
+            {fieldErrors.email && (
+              <p
+                id={emailErrorId}
+                role="alert"
+                className="mt-1.5 text-[12px] font-medium leading-[16px] text-[#DC2626]"
+              >
+                {fieldErrors.email}
+              </p>
+            )}
+          </div>
+
+          {/* Password Field */}
+          <div>
+            <label
+              htmlFor={passwordId}
+              className="mb-2 block text-[13px] font-semibold leading-[20px] text-[#656062]"
+            >
+              {labelText('auth.passwordLabel', 'Password')}
+            </label>
+            <div className="relative">
+              <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-4">
+                <Lock className="h-[18px] w-[18px] text-[#656062]" aria-hidden="true" />
+              </div>
+              <input
+                ref={passwordInputRef}
+                id={passwordId}
+                name="password"
+                type={showPassword ? 'text' : 'password'}
+                autoComplete="current-password"
+                placeholder="Enter your password"
+                value={password}
+                onChange={handlePasswordChange}
+                onBlur={() => handleBlur('password')}
+                disabled={isSubmitting}
+                aria-invalid={Boolean(fieldErrors.password)}
+                aria-describedby={fieldErrors.password ? passwordErrorId : undefined}
+                className={`h-[52px] w-full rounded-[14px] border bg-[#FCFDFE] pl-[46px] pr-[52px] text-[14px] sm:text-[15px] text-[#1F2937] placeholder:text-[#9CA3AF] transition-colors focus:outline-none focus:ring-2 disabled:opacity-70 ${
+                  fieldErrors.password
+                    ? 'border-[#DC2626] focus:border-[#DC2626] focus:ring-[#DC2626]/20'
+                    : 'border-[#D9E7E8] focus:border-[#038593] focus:ring-[#02A9B7]/25'
+                }`}
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((prev) => !prev)}
+                disabled={isSubmitting}
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                aria-pressed={showPassword}
+                className="absolute right-1 top-1 flex h-[44px] w-[44px] items-center justify-center rounded-[10px] text-[#656062] hover:text-[#038593] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#02A9B7] transition-colors disabled:opacity-50"
+              >
+                {showPassword ? (
+                  <EyeOff className="h-[18px] w-[18px]" aria-hidden="true" />
+                ) : (
+                  <Eye className="h-[18px] w-[18px]" aria-hidden="true" />
+                )}
+              </button>
+            </div>
+            {fieldErrors.password && (
+              <p
+                id={passwordErrorId}
+                role="alert"
+                className="mt-1.5 text-[12px] font-medium leading-[16px] text-[#DC2626]"
+              >
+                {fieldErrors.password}
+              </p>
+            )}
+          </div>
+
+          {/* Remember Me & Forgot Password */}
+          <div className="flex items-center justify-between pt-1">
+            <div className="flex items-center gap-2">
+              <div className="relative flex h-5 w-5 items-center justify-center">
+                <input
+                  id={rememberId}
+                  name="rememberMe"
+                  type="checkbox"
+                  checked={rememberMe}
+                  onChange={(e) => setRememberMe(e.target.checked)}
+                  disabled={isSubmitting}
+                  className="peer h-5 w-5 cursor-pointer appearance-none rounded-[4px] border border-[#D9E7E8] bg-[#FCFDFE] checked:border-[#02A9B7] checked:bg-[#02A9B7] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#02A9B7] focus-visible:ring-offset-1 transition-colors disabled:cursor-not-allowed disabled:opacity-60"
+                />
+                <Check
+                  aria-hidden="true"
+                  strokeWidth={3}
+                  className="pointer-events-none absolute h-3 w-3 text-white opacity-0 peer-checked:opacity-100 transition-opacity"
+                />
+              </div>
+              <label
+                htmlFor={rememberId}
+                className="cursor-pointer select-none text-[13px] font-normal leading-[20px] text-[#656062]"
+              >
+                {labelText('auth.rememberMe', 'Remember me')}
+              </label>
+            </div>
+
+            <Link
+              href="/forgot-password"
+              className="rounded text-[13px] font-semibold leading-[20px] tracking-[0.001em] text-[#038593] hover:text-[#026A75] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#02A9B7] focus-visible:ring-offset-1 transition-colors"
+            >
+              {labelText('auth.forgotPassword', 'Forgot password?')}
+            </Link>
+          </div>
+
+          {/* Submit Button */}
+          <div className="pt-2">
+            <button
+              type="submit"
+              disabled={isSubmitting}
+              aria-busy={isSubmitting}
+              className="flex h-[52px] w-full items-center justify-center gap-2 rounded-[14px] bg-[#038593] px-4 text-[16px] font-semibold leading-[24px] tracking-[0.0078em] text-[#FCFDFE] shadow-[0_6px_16px_rgba(3,133,147,0.2)] hover:bg-[#02717D] active:bg-[#02616B] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#02A9B7] focus-visible:ring-offset-2 transition-all disabled:cursor-not-allowed disabled:opacity-75"
+            >
+              {isSubmitting ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                  <span>{labelText('auth.signingIn', 'Signing in...')}</span>
+                </>
+              ) : (
+                <>
+                  <span>{labelText('auth.signIn', 'Sign in')}</span>
+                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                </>
+              )}
+            </button>
+          </div>
+        </form>
+      </div>
+
+      {/* Signup Link */}
+      <p className="mt-6 text-center text-[13px] font-normal leading-[20px] tracking-[0.001em] text-[#656062]">
+        {labelText('auth.needAccess', 'Need access?')}{' '}
+        <Link
+          href="/signup"
+          className="rounded font-semibold text-[#038593] hover:text-[#026A75] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#02A9B7] focus-visible:ring-offset-1 transition-colors"
+        >
+          {labelText('auth.signup', 'Signup')}
+        </Link>
+      </p>
+
+      {/* Footer Attribution */}
+      <footer className="mt-8 text-center">
+        <p className="text-[11px] font-normal leading-[16px] tracking-[0.02em] text-[#656062]/60">
+          {labelText('auth.poweredBy', 'Powered by Futura Solutions')}
+        </p>
+      </footer>
     </div>
   );
+}
+
+export default function LoginForm() {
+  const mounted = useIsMounted();
+  return <LoginFormContent key={mounted ? 'client' : 'ssr'} mounted={mounted} />;
 }

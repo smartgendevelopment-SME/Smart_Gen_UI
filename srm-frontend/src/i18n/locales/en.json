@@ -656,5 +656,23 @@
     "profIndex": "Technician Proficiency Index",
     "completedRepairs": "Completed Repairs",
     "marketSharePDF": "Market Share (Device Brands)"
+  },
+  "auth": {
+    "branchHeading": "One system for every branch",
+    "branchSubheading": "Manage your repair workflow, inventory, and point of sale from a single unified dashboard.",
+    "welcomeBack": "Welcome back",
+    "signInSubtitle": "Sign in to continue to your branch",
+    "emailLabel": "Email address",
+    "passwordLabel": "Password",
+    "rememberMe": "Remember me",
+    "forgotPassword": "Forgot password?",
+    "signIn": "Sign in",
+    "signingIn": "Signing in...",
+    "needAccess": "Need access?",
+    "signup": "Signup",
+    "poweredBy": "Powered by Futura Solutions",
+    "pendingTitle": "Account Pending Approval",
+    "pendingSubtitle": "Your account is awaiting administrator approval before you can access your branch workspace.",
+    "backToSignIn": "Back to Sign in"
   }
 }

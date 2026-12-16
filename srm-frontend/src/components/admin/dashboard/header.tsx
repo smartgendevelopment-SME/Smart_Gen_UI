@@ -3,8 +3,11 @@
 import { useState, useMemo, useEffect } from "react"
 import { Search, Bell, ChevronDown, LogOut, User, Settings, CreditCard, Trash2, CheckCircle2, Copy } from "lucide-react"
 import { useRouter } from "next/navigation"
-import { useSelector } from "react-redux"
+import { useDispatch, useSelector } from "react-redux"
 import { RootState } from "@/store/store"
+import { logout } from "@/store/slices/authSlice"
+import { clearAuthCookiesAndStorage } from "@/lib/auth/signInService"
+import { getSupabaseBrowserClient } from "@/lib/supabase/client"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/ui-admin-dashboard/avatar"
 import {
   Dialog,
@@ -52,6 +55,7 @@ export function DashboardHeader() {
   useEffect(() => { setMounted(true) }, [])
 
   const router = useRouter()
+  const dispatch = useDispatch()
   const { data: response } = useGetDashboardAnalyticsQuery({ days: 7 });
   const { data: settingsResponse } = useGetSettingsQuery({})
   const [markRead] = useMarkReadMutation()
@@ -90,10 +94,13 @@ export function DashboardHeader() {
 
   const filteredSearch = useMemo(() => searchResults?.data || [], [searchResults])
 
-  const handleLogout = () => {
-    // Clear the auth cookie
-    document.cookie = "token=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT"
-    // Redirect to login
+  const handleLogout = async () => {
+    const supabase = getSupabaseBrowserClient()
+    if (supabase) {
+      await supabase.auth.signOut().catch(() => undefined)
+    }
+    clearAuthCookiesAndStorage()
+    dispatch(logout())
     router.push("/login")
   }
 

@@ -75,15 +75,27 @@ export function DashboardSidebar() {
 
   const user = staffContext?.staff || staffContext?.user || meContext?.user || meContext?.data || meContext || reduxUser
 
-  useEffect(() => {
-    setMounted(true)
-  }, [])
-
   const [selectedBranch, setSelectedBranch] = useState("main")
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false)
+
+  useEffect(() => {
+    setMounted(true)
+    if (typeof window === 'undefined') return
+    const params = new URLSearchParams(window.location.search)
+    const urlBranch = params.get('branch')
+    const savedBranch = window.localStorage.getItem('selected_branch')
+    const profileBranch = user?.branchCode || user?.branchId || user?.shopCode
+    const resolved = urlBranch || savedBranch || profileBranch
+    if (resolved) {
+      setSelectedBranch(resolved)
+    }
+  }, [user?.branchCode, user?.branchId, user?.shopCode])
+
+  const branchOptions = branches(t)
+  const matchedBranch = branchOptions.find((b) => b.id === selectedBranch)
   // Use static branches during SSR to prevent hydration mismatch; swap to translated after mount
   const currentBranchName = mounted
-    ? (branches(t).find((b) => b.id === selectedBranch)?.name ?? "Main Branch")
+    ? (matchedBranch?.name ?? user?.branchName ?? user?.shopName ?? selectedBranch ?? "Main Branch")
     : "Main Branch"
   const pathname = usePathname()
 
@@ -137,11 +149,16 @@ export function DashboardSidebar() {
               </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="w-[168px]">
-              {branches(t).map((branch) => (
+              {branchOptions.map((branch) => (
                 <DropdownMenuItem
                   key={branch.id}
                   className="cursor-pointer"
-                  onSelect={() => setSelectedBranch(branch.id)}
+                  onSelect={() => {
+                    setSelectedBranch(branch.id)
+                    if (typeof window !== 'undefined') {
+                      window.localStorage.setItem('selected_branch', branch.id)
+                    }
+                  }}
                 >
                   <span className="flex-1">{branch.name}</span>
                   {selectedBranch === branch.id && <Check className="h-4 w-4 text-primary" />}
