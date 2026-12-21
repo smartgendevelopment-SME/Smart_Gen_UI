@@ -33,7 +33,10 @@ try {
         strict: true,
         noEmit: false,
       },
-      include: [path.join(srcDir, 'lib', 'auth', 'auth.test.ts')],
+      include: [
+        path.join(srcDir, 'lib', 'auth', 'auth.test.ts'),
+        path.join(srcDir, 'lib', 'auth', 'passwordRecovery.test.ts'),
+      ],
     }),
   );
 
@@ -69,8 +72,11 @@ Module._resolveFilename = function(request, parent, isMain, options) {
 `,
   );
 
-  const compiledTest = path.join(outDir, 'lib', 'auth', 'auth.test.js');
-  execFileSync(process.execPath, ['--require', registerHookPath, '--test', compiledTest], {
+  const compiledTests = [
+    path.join(outDir, 'lib', 'auth', 'auth.test.js'),
+    path.join(outDir, 'lib', 'auth', 'passwordRecovery.test.js'),
+  ];
+  execFileSync(process.execPath, ['--require', registerHookPath, '--test', ...compiledTests], {
     cwd: projectRoot,
     stdio: 'inherit',
   });
