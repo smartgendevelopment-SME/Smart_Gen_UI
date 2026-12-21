@@ -18,3 +18,29 @@ export {
   resolveDepartmentSlug,
 } from './roleRedirect';
 export type { NormalizedRole, AccountApprovalState, AuthRoutingProfile } from './roleRedirect';
+export {
+  REGISTER_ROLES,
+  REGISTER_COUNTRY_CODES,
+  evaluatePasswordRules,
+  cleanPhoneDigits,
+  isValidPhoneForCode,
+  formatE164Phone,
+  registerRoleSchema,
+  validateRoleStep,
+  registerAccountSchema,
+  validateAccountStep,
+  validateAccountField,
+} from './registerSchema';
+export type {
+  RegisterRoleId,
+  RoleOptionMeta,
+  PasswordRuleEvaluation,
+  AccountFormValues,
+  AccountFieldErrors,
+} from './registerSchema';
+export { createAccount, resendVerificationEmail } from './registerService';
+export type {
+  CreateAccountInput,
+  CreateAccountResult,
+  RegisterServiceDeps,
+} from './registerService';
