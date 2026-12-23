@@ -313,6 +313,30 @@ export function classifyPasswordResetError(
     };
   }
 
+  // Network / unreachable backend error (e.g. RTK Query FETCH_ERROR)
+  if (
+    err.status === "FETCH_ERROR" ||
+    rawMessage.includes("failed to fetch") ||
+    rawMessage.includes("network error")
+  ) {
+    return {
+      kind: "error",
+      message:
+        "Cannot reach the authentication server. Make sure the backend API is running or Supabase environment variables are configured.",
+      retryAfterSeconds: 0,
+    };
+  }
+
+  // Surface specific non-enumeration error details (e.g. redirect URL, SMTP, config)
+  const displayMessage = (err.data?.message ?? err.message ?? "").trim();
+  if (displayMessage) {
+    return {
+      kind: "error",
+      message: displayMessage,
+      retryAfterSeconds: 0,
+    };
+  }
+
   return {
     kind: "error",
     message:
