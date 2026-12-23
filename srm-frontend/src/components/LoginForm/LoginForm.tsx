@@ -165,7 +165,7 @@ function LoginFormContent({ mounted }: { mounted: boolean }) {
           className="inline-flex items-center justify-center rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#02A9B7] focus-visible:ring-offset-2"
         >
           <Image
-            src="/smartgen-logo.png"
+            src="/SmartGen Teal Techburst Logo.png"
             alt="SmartGen"
             width={263}
             height={88}

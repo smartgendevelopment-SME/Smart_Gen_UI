@@ -60,7 +60,7 @@ const SplashScreen: React.FC<SplashScreenProps> = ({
         <div className="splash-screen__brand">
           <div className="splash-screen__logo-wrap">
             <Image
-              src="/smartgen-logo.png"
+              src="/SmartGen Teal Techburst Logo.png"
               alt="SmartGen"
               width={263}
               height={88}
