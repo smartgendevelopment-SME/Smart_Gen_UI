@@ -673,6 +673,26 @@
     "poweredBy": "Powered by Futura Solutions",
     "pendingTitle": "Account Pending Approval",
     "pendingSubtitle": "Your account is awaiting administrator approval before you can access your branch workspace.",
-    "backToSignIn": "Back to Sign in"
+    "backToSignIn": "Back to Sign in",
+    "forgotPanelHeading": "We'll get you back in",
+    "forgotPanelSubheading": "A secure link will arrive in your inbox within a minute.",
+    "forgotTitle": "Forgot your password?",
+    "forgotSubtitle": "Enter the email linked to your account and we'll send you a link to reset your password.",
+    "sendResetLink": "Send reset link",
+    "sendingResetLink": "Sending...",
+    "rememberedIt": "Remembered it?",
+    "stillStuck": "Still stuck?",
+    "contactAdministrator": "Contact your administrator",
+    "sentPanelHeading": "Your link is on its way",
+    "sentPanelSubheading": "It should arrive within a minute.",
+    "checkEmailTitle": "Check your email",
+    "checkEmailSubtitle": "If an account exists for the email below, we've sent a link to reset your password. The link expires in 30 minutes.",
+    "changeEmail": "Change",
+    "openEmailApp": "Open email app",
+    "didntGetIt": "Didn't get it?",
+    "resendIn": "Resend in {{time}}",
+    "resendLink": "Resend link",
+    "resending": "Resending...",
+    "spamTip": "Can't find it? Check your spam or junk folder, and make sure you used the email linked to your SmartGen account."
   }
 }
