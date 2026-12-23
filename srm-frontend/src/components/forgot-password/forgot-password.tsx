@@ -19,6 +19,7 @@ import { LanguageSwitcher } from '@/components/common/language-switcher';
 import { useIsMounted } from '@/hooks/useIsMounted';
 import { useResendCountdown } from '@/hooks/useResendCountdown';
 import { useForgotPasswordMutation } from '@/services/api/authApiSlice';
+import { getSupabaseBrowserClient, isSupabaseConfigured } from '@/lib/supabase/client';
 import {
   RESEND_COOLDOWN_SECONDS,
   classifyPasswordResetError,
@@ -197,6 +198,25 @@ export const ForgotPassword: React.FC<ForgotPasswordProps> = ({ onSubmit }) => {
     try {
       if (onSubmit) {
         await onSubmit(normalizedEmail);
+      } else if (isSupabaseConfigured()) {
+        const supabase = getSupabaseBrowserClient('local');
+        if (!supabase) {
+          throw { status: 500, message: 'Authentication service is not configured.' };
+        }
+        const redirectTo =
+          typeof window !== 'undefined'
+            ? `${window.location.origin}/reset-password`
+            : undefined;
+        const { error } = await supabase.auth.resetPasswordForEmail(normalizedEmail, {
+          redirectTo,
+        });
+        if (error) {
+          throw {
+            status: error.status ?? 400,
+            data: { message: error.message },
+            message: error.message,
+          };
+        }
       } else {
         await forgotPassword({ email: normalizedEmail }).unwrap();
       }
@@ -213,6 +233,27 @@ export const ForgotPassword: React.FC<ForgotPasswordProps> = ({ onSubmit }) => {
         cooldownEndsAt,
       });
     } catch (err) {
+      const apiErr = (err ?? {}) as { status?: number | string };
+      if (
+        process.env.NODE_ENV === 'development' &&
+        !isSupabaseConfigured() &&
+        apiErr.status === 'FETCH_ERROR'
+      ) {
+        // UI preview fallback when no backend or Supabase config is present in dev
+        const cooldownEndsAt = Date.now() + RESEND_COOLDOWN_SECONDS * 1000;
+        dispatch({
+          type: 'SUBMIT_SUCCESS',
+          email: normalizedEmail,
+          cooldownEndsAt,
+        });
+        writePersistedRecoveryState({
+          step: 'sent',
+          email: normalizedEmail,
+          cooldownEndsAt,
+        });
+        return;
+      }
+
       const classified = classifyPasswordResetError(err);
 
       if (classified.kind === 'sent') {
@@ -346,7 +387,7 @@ export const ForgotPassword: React.FC<ForgotPasswordProps> = ({ onSubmit }) => {
               className="inline-flex items-center rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#02A9B7] focus-visible:ring-offset-2"
             >
               <Image
-                src="/smartgen-logo.png"
+                src="/SmartGen Teal Techburst Logo.png"
                 alt="SmartGen"
                 width={263}
                 height={88}
@@ -550,14 +591,24 @@ export const ForgotPassword: React.FC<ForgotPasswordProps> = ({ onSubmit }) => {
               {/* Action Card */}
               <div className="mt-6 w-full rounded-[20px] border border-[#D9E7E8] bg-white p-5 shadow-[0_8px_24px_rgba(3,133,147,0.08)] sm:p-6">
                 <div className="flex flex-col gap-3">
-                  {/* Open email app (mailto link works on mobile & desktop) */}
-                  <a
-                    href="mailto:"
-                    className="flex h-[50px] w-full items-center justify-center gap-2 rounded-[14px] bg-[#038593] px-4 text-[15px] font-semibold text-[#FCFDFE] shadow-[0_6px_16px_rgba(3,133,147,0.2)] hover:bg-[#02717D] active:bg-[#02616B] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#02A9B7] focus-visible:ring-offset-2 transition-all sm:text-[16px]"
-                  >
-                    <Mail className="h-4 w-4" aria-hidden="true" />
-                    <span>{label('auth.openEmailApp', 'Open email app')}</span>
-                  </a>
+                  {/* Open email app (routes to reset-password preview in dev without Supabase) */}
+                  {process.env.NODE_ENV === 'development' && !isSupabaseConfigured() ? (
+                    <Link
+                      href="/reset-password?token=demo"
+                      className="flex h-[50px] w-full items-center justify-center gap-2 rounded-[14px] bg-[#038593] px-4 text-[15px] font-semibold text-[#FCFDFE] shadow-[0_6px_16px_rgba(3,133,147,0.2)] hover:bg-[#02717D] active:bg-[#02616B] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#02A9B7] focus-visible:ring-offset-2 transition-all sm:text-[16px]"
+                    >
+                      <Mail className="h-4 w-4" aria-hidden="true" />
+                      <span>{label('auth.openEmailApp', 'Open email app')}</span>
+                    </Link>
+                  ) : (
+                    <a
+                      href="mailto:"
+                      className="flex h-[50px] w-full items-center justify-center gap-2 rounded-[14px] bg-[#038593] px-4 text-[15px] font-semibold text-[#FCFDFE] shadow-[0_6px_16px_rgba(3,133,147,0.2)] hover:bg-[#02717D] active:bg-[#02616B] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#02A9B7] focus-visible:ring-offset-2 transition-all sm:text-[16px]"
+                    >
+                      <Mail className="h-4 w-4" aria-hidden="true" />
+                      <span>{label('auth.openEmailApp', 'Open email app')}</span>
+                    </a>
+                  )}
 
                   {/* Back to sign in (outline) */}
                   <Link
