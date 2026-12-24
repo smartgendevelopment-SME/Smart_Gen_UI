@@ -59,7 +59,8 @@
     "tags": "Customer Tags",
     "saving": "Saving...",
     "saveProfile": "Save Customer Profile",
-    "optional": "Optional"
+    "optional": "Optional",
+    "selectLanguage": "Select language"
   },
   "settings": {
     "title": "System Settings",
@@ -694,5 +695,96 @@
     "resendLink": "Resend link",
     "resending": "Resending...",
     "spamTip": "Can't find it? Check your spam or junk folder, and make sure you used the email linked to your SmartGen account."
+  },
+  "register": {
+    "sidebarTitle": "Join your team on SmartGen",
+    "sidebarSubtitle": "Repairs, stock and billing in one place for every branch.",
+    "back": "Back",
+    "stepLabel": "Step {{step}} of 6",
+    "steps": {
+      "role": { "title": "Role", "subtitle": "Choose what you do" },
+      "account": { "title": "Account", "subtitle": "Your details" },
+      "verify": { "title": "Verify", "subtitle": "Confirm your email" },
+      "branch": { "title": "Branch", "subtitle": "Company and branch" },
+      "details": { "title": "Details", "subtitle": "Role details" },
+      "review": { "title": "Review", "subtitle": "Check and submit" }
+    },
+    "roleHeading": "Create your account",
+    "roleSubtitle": "First, choose the role that matches your work. You'll only see the screens for your role.",
+    "inviteRequired": "Invite required",
+    "roleNote": "Not sure which role to pick? Ask your administrator. You can't change your role later without their approval.",
+    "roles": {
+      "FRONT_DESK": {
+        "title": "Front Desk",
+        "description": "Receive devices, create repair jobs, manage customers, issue invoices and take payments."
+      },
+      "TECHNICIAN": {
+        "title": "Technician",
+        "description": "Work on assigned repair jobs, update job status, record parts used and add photos."
+      },
+      "STAFF": {
+        "title": "Staff",
+        "description": "Manage stock: receive items, check stock levels, handle movements and branch transfers."
+      },
+      "ADMIN": {
+        "title": "Admin",
+        "description": "Oversee branches, users, settings, reports and invoice approvals."
+      }
+    },
+    "accountHeading": "Your account details",
+    "accountSubtitle": "Use your work details. We'll send a code to your email in the next step.",
+    "fullNameLabel": "Full name",
+    "emailLabel": "Work email",
+    "phoneLabel": "Mobile number",
+    "passwordLabel": "Password",
+    "confirmPasswordLabel": "Confirm password",
+    "continue": "Continue",
+    "creatingAccount": "Creating account...",
+    "alreadyHaveAccount": "Already have an account?",
+    "signIn": "Sign in",
+    "registeringAs": "Registering as",
+    "changeRole": "Change",
+    "emailHelper": "We'll verify this in step 3",
+    "privacyNote": "Your details are only shared with your company's Admin.",
+    "askAdminLink": "Ask your administrator",
+    "inviteCodeLabel": "Administrator invitation code",
+    "inviteCodePlaceholder": "Enter invite code from your admin",
+    "inviteCodeHelper": "Admin accounts need an invitation link or code from an existing administrator.",
+    "inviteApplied": "Invitation code applied:",
+    "termsAgreePrefix": "I agree to the",
+    "termsOfService": "Terms of Service",
+    "termsAnd": "and",
+    "privacyPolicy": "Privacy Policy",
+    "aria": {
+      "progressRegion": "Registration progress",
+      "stepsList": "Registration steps",
+      "homeLink": "SmartGen",
+      "countryCode": "Country calling code {{code}}"
+    },
+    "passwordStrength": {
+      "caption": "At least 8 characters with a number and a symbol",
+      "requirementsLabel": "Password requirements",
+      "minLength": "At least 8 characters",
+      "hasLetter": "Contains a letter",
+      "hasNumber": "Contains a number",
+      "hasSymbol": "Contains a symbol"
+    },
+    "verify": {
+      "heading": "Confirm your email",
+      "subtitlePrefix": "Your unverified account has been created. We sent a verification link/code to",
+      "pendingTitle": "Account created (pending verification)",
+      "roleSelected": "Role selected:",
+      "pendingHint": "Check your inbox to verify your email and continue onboarding.",
+      "resend": "Resend email",
+      "resending": "Sending...",
+      "resendCooldown": "Resend in {{seconds}}s",
+      "goToSignIn": "Go to Sign in",
+      "editAccount": "Edit account details",
+      "cancelRegistration": "Cancel registration",
+      "missingSessionTitle": "Account details needed first",
+      "missingSessionBody": "We couldn't find an active registration session for this step. Complete Step 2 (Account details) first, or sign in if you already created your account.",
+      "goToAccountStep": "Go to Account details",
+      "chooseRoleStep": "Choose a role"
+    }
   }
 }

@@ -17,11 +17,12 @@ const LANGUAGES = [
   { code: 'ta', label: 'தமிழ் (Tamil)' },
 ] as const;
 
-export function LanguageSwitcher() {
-  const { i18n } = useTranslation();
+export function LanguageSwitcher({ className = '' }: { className?: string }) {
+  const { i18n, t } = useTranslation();
   const mounted = useIsMounted();
 
   const currentLang = mounted ? (i18n.language?.split('-')[0] || 'en') : 'en';
+  const ariaLabel = mounted ? t('common.selectLanguage', 'Select language') : 'Select language';
 
   const handleSelect = (code: string) => {
     void i18n.changeLanguage(code);
@@ -32,8 +33,8 @@ export function LanguageSwitcher() {
       <DropdownMenuTrigger asChild>
         <button
           type="button"
-          aria-label="Select language"
-          className="inline-flex h-[44px] w-[44px] items-center justify-center rounded-full text-[#F49423] hover:bg-[#F49423]/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#02A9B7] transition-colors"
+          aria-label={ariaLabel}
+          className={`inline-flex h-[40px] w-[40px] sm:h-[44px] sm:w-[44px] items-center justify-center rounded-full text-[#F49423] hover:bg-[#F49423]/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#02A9B7] transition-colors ${className}`}
         >
           <Globe className="h-[22px] w-[22px]" aria-hidden="true" />
         </button>

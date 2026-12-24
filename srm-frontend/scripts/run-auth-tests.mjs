@@ -35,6 +35,7 @@ try {
       },
       include: [
         path.join(srcDir, 'lib', 'auth', 'auth.test.ts'),
+        path.join(srcDir, 'lib', 'auth', 'register.test.ts'),
         path.join(srcDir, 'lib', 'auth', 'passwordRecovery.test.ts'),
       ],
     }),
@@ -74,6 +75,7 @@ Module._resolveFilename = function(request, parent, isMain, options) {
 
   const compiledTests = [
     path.join(outDir, 'lib', 'auth', 'auth.test.js'),
+    path.join(outDir, 'lib', 'auth', 'register.test.js'),
     path.join(outDir, 'lib', 'auth', 'passwordRecovery.test.js'),
   ];
   execFileSync(process.execPath, ['--require', registerHookPath, '--test', ...compiledTests], {
