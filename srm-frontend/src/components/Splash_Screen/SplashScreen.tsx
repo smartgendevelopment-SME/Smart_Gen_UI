@@ -1,21 +1,27 @@
+'use client';
+
 import React, { useEffect, useState } from 'react';
+import Image from 'next/image';
 import './SplashScreen.scss';
 
 interface SplashScreenProps {
   onComplete?: () => void;
   duration?: number;
+  version?: string;
 }
 
-const SplashScreen: React.FC<SplashScreenProps> = ({ 
-  onComplete, 
-  duration = 3000 
+const SplashScreen: React.FC<SplashScreenProps> = ({
+  onComplete,
+  duration = 3000,
+  version = 'v1.0.0',
 }) => {
   const [progress, setProgress] = useState(0);
   const [isVisible, setIsVisible] = useState(true);
 
   useEffect(() => {
-    const steps = 50;
+    const steps = 60;
     const increment = 100 / steps;
+    const stepTime = duration / steps;
 
     const interval = setInterval(() => {
       setProgress((prev) => {
@@ -23,44 +29,71 @@ const SplashScreen: React.FC<SplashScreenProps> = ({
         if (next >= 100) clearInterval(interval);
         return next;
       });
-    }, duration / steps);
+    }, stepTime);
 
+    let completeTimeout: ReturnType<typeof setTimeout> | undefined;
     const timeout = setTimeout(() => {
       setIsVisible(false);
-      if (onComplete) setTimeout(onComplete, 500);
+      if (onComplete) {
+        completeTimeout = setTimeout(onComplete, 450);
+      }
     }, duration);
 
     return () => {
       clearInterval(interval);
       clearTimeout(timeout);
+      if (completeTimeout) clearTimeout(completeTimeout);
     };
   }, [duration, onComplete]);
 
-  if (!isVisible && progress === 100) return null;
+  if (!isVisible && progress >= 100) return null;
 
   return (
-    <div className={`splash-screen ${!isVisible ? 'fade-out' : ''}`}>
-      <div className="splash-screen__background">
-        <div className="splash-screen__pattern"></div>
-      </div>
-      
-      <div className="splash-screen__content">
-        <div className="splash-screen__logo">
-          <h1 className="splash-screen__title">ALL FIX</h1>
-          <p className="splash-screen__subtitle">Service & Repair Hub</p>
-          <p className="splash-screen__tagline">Streamline Your Repair Business</p>
-        </div>
+    <div
+      className={`splash-screen ${!isVisible ? 'fade-out' : ''}`}
+      role="status"
+      aria-label="Loading SmartGen"
+    >
+      <div className="splash-screen__ambient-glow" aria-hidden="true" />
 
-        <div className="splash-screen__loader">
-          <div className="splash-screen__progress-bar">
-            <div 
+      <div className="splash-screen__content">
+        <div className="splash-screen__brand">
+          <div className="splash-screen__logo-wrap">
+            <Image
+              src="/SmartGen Teal Techburst Logo.png"
+              alt="SmartGen"
+              width={263}
+              height={88}
+              priority
+              className="splash-screen__logo-image"
+            />
+          </div>
+
+          <p className="splash-screen__tagline">Smart. Connected. Reliable.</p>
+
+          <div
+            className="splash-screen__progress-bar"
+            role="progressbar"
+            aria-valuenow={Math.round(progress)}
+            aria-valuemin={0}
+            aria-valuemax={100}
+          >
+            <div
               className="splash-screen__progress-fill"
               style={{ width: `${progress}%` }}
-            ></div>
+            >
+              {progress > 0 && (
+                <span
+                  className="splash-screen__progress-tip"
+                  aria-hidden="true"
+                />
+              )}
+            </div>
           </div>
-          <span className="splash-screen__progress-text">{Math.round(progress)}%</span>
         </div>
       </div>
+
+      <span className="splash-screen__version">{version}</span>
     </div>
   );
 };

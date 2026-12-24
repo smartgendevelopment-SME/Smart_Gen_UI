@@ -1,4 +1,4 @@
-﻿export { signInSchema, validateSignInForm, validateSignInField } from './signInSchema';
+export { signInSchema, validateSignInForm, validateSignInField } from './signInSchema';
 export type { SignInFormValues, SignInFieldErrors } from './signInSchema';
 export {
   authenticateUser,
@@ -59,3 +59,31 @@ export {
   resolveWizardStep,
 } from './registerWizardState';
 export type { RegistrationStepNumber } from './registerWizardState';
+export {
+  RESEND_COOLDOWN_SECONDS,
+  RESET_LINK_EXPIRY_MINUTES,
+  PASSWORD_RECOVERY_STORAGE_KEY,
+  forgotPasswordSchema,
+  createInitialRecoveryState,
+  passwordRecoveryReducer,
+  validateForgotPasswordEmail,
+  normalizeRecoveryEmail,
+  maskEmail,
+  formatCountdown,
+  computeRemainingSeconds,
+  readPersistedRecoveryState,
+  writePersistedRecoveryState,
+  clearPersistedRecoveryState,
+  getAdminSupportMailto,
+  classifyPasswordResetError,
+} from './passwordRecovery';
+export type {
+  ForgotPasswordFormValues,
+  RecoveryStep,
+  RecoveryStatus,
+  PasswordRecoveryState,
+  PersistedRecoveryState,
+  PasswordRecoveryAction,
+  PasswordResetApiError,
+  ClassifiedResetResponse,
+} from './passwordRecovery';
