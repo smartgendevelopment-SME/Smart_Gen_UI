@@ -39,7 +39,7 @@ import {
   validateAccountField,
   validateAccountStep,
 } from '@/lib/auth/registerSchema';
-import { createAccount } from '@/lib/auth/registerService';
+import { createAccount, generateIdempotencyKey } from '@/lib/auth/registerService';
 import { useRegisterStore } from '@/store/registration/registerStore';
 
 const ROLE_ICONS: Record<RegisterRoleId, React.ComponentType<{ className?: string }>> = {
@@ -52,9 +52,10 @@ const ROLE_ICONS: Record<RegisterRoleId, React.ComponentType<{ className?: strin
 interface StepAccountProps {
   onChangeRole: () => void;
   onSuccess: () => void;
+  onExitToSignIn?: () => void;
 }
 
-export function StepAccount({ onChangeRole, onSuccess }: StepAccountProps) {
+export function StepAccount({ onChangeRole, onSuccess, onExitToSignIn }: StepAccountProps) {
   const { t } = useTranslation();
   const mounted = useIsMounted();
 
@@ -69,6 +70,7 @@ export function StepAccount({ onChangeRole, onSuccess }: StepAccountProps) {
   const agreeTerms = useRegisterStore((s) => s.agreeTerms);
   const accountCreated = useRegisterStore((s) => s.accountCreated);
   const createdEmail = useRegisterStore((s) => s.createdEmail);
+  const createdUserId = useRegisterStore((s) => s.createdUserId);
   const setAccountField = useRegisterStore((s) => s.setAccountField);
   const markAccountCreated = useRegisterStore((s) => s.markAccountCreated);
 
@@ -82,8 +84,9 @@ export function StepAccount({ onChangeRole, onSuccess }: StepAccountProps) {
   const [isTermsModalOpen, setIsTermsModalOpen] = useState(false);
   const [isPrivacyModalOpen, setIsPrivacyModalOpen] = useState(false);
 
-  // Synchronous lock preventing duplicate account creation on double-click / double-Enter
+  // Synchronous lock & stable Idempotency-Key across retries of the same attempt
   const submitLockRef = useRef(false);
+  const idempotencyKeyRef = useRef<string | null>(null);
 
   const fullNameId = useId();
   const fullNameErrId = useId();
@@ -122,6 +125,10 @@ export function StepAccount({ onChangeRole, onSuccess }: StepAccountProps) {
     value: AccountFormValues[K],
   ) => {
     setAccountField(field, value);
+    // Reset idempotency key when input changes so a new distinct payload gets a fresh key
+    if (field === 'email' || field === 'phone' || field === 'fullName') {
+      idempotencyKeyRef.current = null;
+    }
     if (formError) setFormError(null);
     if (field === 'email' && emailAlreadyExists) {
       setEmailAlreadyExists(false);
@@ -152,8 +159,12 @@ export function StepAccount({ onChangeRole, onSuccess }: StepAccountProps) {
     setFormError(null);
     setEmailAlreadyExists(false);
 
-    // If the user already created this unverified account in this session and went back/forward
-    if (accountCreated && createdEmail && createdEmail === email.trim().toLowerCase()) {
+    if (
+      accountCreated &&
+      createdUserId &&
+      createdEmail &&
+      createdEmail === email.trim().toLowerCase()
+    ) {
       onSuccess();
       return;
     }
@@ -179,6 +190,10 @@ export function StepAccount({ onChangeRole, onSuccess }: StepAccountProps) {
       return;
     }
 
+    if (!idempotencyKeyRef.current) {
+      idempotencyKeyRef.current = generateIdempotencyKey();
+    }
+
     setFieldErrors({});
     submitLockRef.current = true;
     setIsSubmitting(true);
@@ -192,18 +207,22 @@ export function StepAccount({ onChangeRole, onSuccess }: StepAccountProps) {
         phoneCode: validation.data.phoneCode,
         phone: validation.data.phone,
         password: validation.data.password,
+        idempotencyKey: idempotencyKeyRef.current,
       });
 
       if (result.outcome === 'CREATED') {
+        idempotencyKeyRef.current = null;
         markAccountCreated({
           email: result.email,
           userId: result.userId,
+          cooldownSeconds: result.resendCooldownSeconds,
         });
         onSuccess();
         return;
       }
 
       if (result.outcome === 'EMAIL_EXISTS') {
+        idempotencyKeyRef.current = null;
         setEmailAlreadyExists(true);
         setFieldErrors((prev) => ({ ...prev, email: result.message }));
         return;
@@ -219,7 +238,7 @@ export function StepAccount({ onChangeRole, onSuccess }: StepAccountProps) {
   };
 
   const inputBaseClass = (hasError: boolean) =>
-    `h-[48px] w-full rounded-[12px] border bg-[#FCFDFE] text-[14px] text-[#1F2937] placeholder:text-[#9CA3AF] transition-colors focus:outline-none focus:ring-2 disabled:opacity-70 ${
+    `h-[46px] w-full rounded-[12px] border bg-[#FCFDFE] text-[14px] text-[#1F2937] placeholder:text-[#9CA3AF] transition-colors focus:outline-none focus:ring-2 disabled:opacity-70 ${
       hasError
         ? 'border-[#DC2626] focus:border-[#DC2626] focus:ring-[#DC2626]/20'
         : 'border-[#D9E7E8] focus:border-[#038593] focus:ring-[#02A9B7]/25'
@@ -229,10 +248,10 @@ export function StepAccount({ onChangeRole, onSuccess }: StepAccountProps) {
     <div className="w-full max-w-[580px] mx-auto">
       {/* Heading */}
       <div className="text-center mb-5">
-        <h1 className="text-[26px] sm:text-[28px] font-bold leading-[34px] text-[#038593]">
+        <h1 className="text-[24px] sm:text-[26px] font-bold leading-[32px] text-[#038593]">
           {tx('register.accountHeading', 'Your account details')}
         </h1>
-        <p className="mt-2 mx-auto max-w-[400px] text-[14px] sm:text-[15px] leading-[22px] text-[#656062]">
+        <p className="mt-1.5 mx-auto max-w-[400px] text-[13.5px] sm:text-[14.5px] leading-[21px] text-[#656062]">
           {tx(
             'register.accountSubtitle',
             "Use your work details. We'll send a code to your email in the next step.",
@@ -240,14 +259,14 @@ export function StepAccount({ onChangeRole, onSuccess }: StepAccountProps) {
         </p>
 
         {/* Selected Role Summary Pill */}
-        <div className="mt-4 inline-flex items-center gap-2.5 rounded-full border border-[#D9E7E8] bg-white px-3.5 py-1.5 shadow-[0_2px_8px_rgba(3,133,147,0.06)]">
+        <div className="mt-3.5 inline-flex items-center gap-2.5 rounded-full border border-[#D9E7E8] bg-white px-3.5 py-1.5 shadow-[0_2px_8px_rgba(3,133,147,0.06)]">
           <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#E9F5F6] text-[#038593]">
             <RoleIcon className="h-3.5 w-3.5" aria-hidden="true" />
           </span>
           <span className="text-[12.5px] text-[#656062]">
-            Registering as{' '}
+            {tx('register.registeringAs', 'Registering as')}{' '}
             <span className="rounded-md bg-[#E9F5F6] px-2 py-0.5 font-semibold text-[#038593]">
-              {activeRoleMeta.title}
+              {tx(`register.roles.${activeRoleMeta.id}.title`, activeRoleMeta.title)}
             </span>
           </span>
           <button
@@ -256,7 +275,7 @@ export function StepAccount({ onChangeRole, onSuccess }: StepAccountProps) {
             disabled={isSubmitting}
             className="text-[12.5px] font-semibold text-[#038593] hover:text-[#026A75] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#02A9B7] rounded disabled:opacity-50"
           >
-            Change
+            {tx('register.changeRole', 'Change')}
           </button>
         </div>
       </div>
@@ -268,7 +287,7 @@ export function StepAccount({ onChangeRole, onSuccess }: StepAccountProps) {
         noValidate
         aria-describedby={formError ? formErrorId : undefined}
       >
-        <div className="w-full rounded-[20px] border border-[#D9E7E8] bg-white p-5 sm:p-7 shadow-[0_8px_24px_rgba(3,133,147,0.08)]">
+        <div className="w-full rounded-[20px] border border-[#D9E7E8] bg-white p-5 sm:p-6 shadow-[0_8px_24px_rgba(3,133,147,0.08)]">
           {formError && (
             <div
               id={formErrorId}
@@ -281,12 +300,12 @@ export function StepAccount({ onChangeRole, onSuccess }: StepAccountProps) {
             </div>
           )}
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
             {/* Full Name */}
             <div>
               <label
                 htmlFor={fullNameId}
-                className="mb-1.5 block text-[13px] font-semibold text-[#656062]"
+                className="mb-1.5 block text-[12.5px] font-semibold text-[#656062]"
               >
                 {tx('register.fullNameLabel', 'Full name')}
               </label>
@@ -320,7 +339,7 @@ export function StepAccount({ onChangeRole, onSuccess }: StepAccountProps) {
             <div>
               <label
                 htmlFor={emailId}
-                className="mb-1.5 block text-[13px] font-semibold text-[#656062]"
+                className="mb-1.5 block text-[12.5px] font-semibold text-[#656062]"
               >
                 {tx('register.emailLabel', 'Work email')}
               </label>
@@ -352,16 +371,17 @@ export function StepAccount({ onChangeRole, onSuccess }: StepAccountProps) {
                       {' · '}
                       <Link
                         href="/login"
+                        onClick={onExitToSignIn}
                         className="font-semibold text-[#038593] underline hover:text-[#026A75]"
                       >
-                        Sign in
+                        {tx('register.signIn', 'Sign in')}
                       </Link>
                     </>
                   )}
                 </p>
               ) : (
                 <p id={emailErrId} className="mt-1.5 text-[11.5px] text-[#656062]">
-                  We&apos;ll verify this in step 3
+                  {tx('register.emailHelper', "We'll verify this in step 3")}
                 </p>
               )}
             </div>
@@ -370,19 +390,22 @@ export function StepAccount({ onChangeRole, onSuccess }: StepAccountProps) {
             <div className="sm:col-span-2">
               <label
                 htmlFor={phoneId}
-                className="mb-1.5 block text-[13px] font-semibold text-[#656062]"
+                className="mb-1.5 block text-[12.5px] font-semibold text-[#656062]"
               >
                 {tx('register.phoneLabel', 'Mobile number')}
               </label>
               <div className="flex gap-2.5">
-                {/* Country Code */}
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <button
                       type="button"
                       disabled={isSubmitting}
-                      aria-label={`Country calling code ${phoneCode}`}
-                      className="inline-flex h-[48px] shrink-0 items-center gap-2 rounded-[12px] border border-[#D9E7E8] bg-[#FCFDFE] px-3.5 text-[14px] font-medium text-[#1F2937] hover:border-[#89D0D6] focus-visible:border-[#038593] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#02A9B7]/25 disabled:opacity-70 transition-colors"
+                      aria-label={
+                        mounted
+                          ? t('register.aria.countryCode', { code: phoneCode })
+                          : `Country calling code ${phoneCode}`
+                      }
+                      className="inline-flex h-[46px] shrink-0 items-center gap-2 rounded-[12px] border border-[#D9E7E8] bg-[#FCFDFE] px-3.5 text-[14px] font-medium text-[#1F2937] hover:border-[#89D0D6] focus-visible:border-[#038593] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#02A9B7]/25 disabled:opacity-70 transition-colors"
                     >
                       <span>{phoneCode}</span>
                       <ChevronDown className="h-4 w-4 text-[#656062]" aria-hidden="true" />
@@ -412,7 +435,6 @@ export function StepAccount({ onChangeRole, onSuccess }: StepAccountProps) {
                   </DropdownMenuContent>
                 </DropdownMenu>
 
-                {/* Phone Input */}
                 <div className="relative flex-1">
                   <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5">
                     <Smartphone className="h-4 w-4 text-[#038593]" aria-hidden="true" />
@@ -447,7 +469,7 @@ export function StepAccount({ onChangeRole, onSuccess }: StepAccountProps) {
             <div>
               <label
                 htmlFor={passwordId}
-                className="mb-1.5 block text-[13px] font-semibold text-[#656062]"
+                className="mb-1.5 block text-[12.5px] font-semibold text-[#656062]"
               >
                 {tx('register.passwordLabel', 'Password')}
               </label>
@@ -475,7 +497,7 @@ export function StepAccount({ onChangeRole, onSuccess }: StepAccountProps) {
                   disabled={isSubmitting}
                   aria-label={showPassword ? 'Hide password' : 'Show password'}
                   aria-pressed={showPassword}
-                  className="absolute right-1 top-0.5 flex h-[44px] w-[44px] items-center justify-center rounded-[10px] text-[#038593] hover:text-[#026A75] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#02A9B7] disabled:opacity-50"
+                  className="absolute right-1 top-0.5 flex h-[42px] w-[42px] items-center justify-center rounded-[10px] text-[#038593] hover:text-[#026A75] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#02A9B7] disabled:opacity-50"
                 >
                   {showPassword ? (
                     <EyeOff className="h-[18px] w-[18px]" aria-hidden="true" />
@@ -496,7 +518,7 @@ export function StepAccount({ onChangeRole, onSuccess }: StepAccountProps) {
             <div>
               <label
                 htmlFor={confirmId}
-                className="mb-1.5 block text-[13px] font-semibold text-[#656062]"
+                className="mb-1.5 block text-[12.5px] font-semibold text-[#656062]"
               >
                 {tx('register.confirmPasswordLabel', 'Confirm password')}
               </label>
@@ -524,7 +546,7 @@ export function StepAccount({ onChangeRole, onSuccess }: StepAccountProps) {
                   disabled={isSubmitting}
                   aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
                   aria-pressed={showConfirmPassword}
-                  className="absolute right-1 top-0.5 flex h-[44px] w-[44px] items-center justify-center rounded-[10px] text-[#038593] hover:text-[#026A75] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#02A9B7] disabled:opacity-50"
+                  className="absolute right-1 top-0.5 flex h-[42px] w-[42px] items-center justify-center rounded-[10px] text-[#038593] hover:text-[#026A75] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#02A9B7] disabled:opacity-50"
                 >
                   {showConfirmPassword ? (
                     <EyeOff className="h-[18px] w-[18px]" aria-hidden="true" />
@@ -542,7 +564,7 @@ export function StepAccount({ onChangeRole, onSuccess }: StepAccountProps) {
           </div>
 
           {/* Terms & Privacy Checkbox */}
-          <div className="mt-5 border-t border-[#EBF2F3] pt-4">
+          <div className="mt-4 border-t border-[#EBF2F3] pt-4">
             <div className="flex items-start gap-2.5">
               <div className="relative mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center">
                 <input
@@ -568,21 +590,21 @@ export function StepAccount({ onChangeRole, onSuccess }: StepAccountProps) {
                 htmlFor={termsId}
                 className="text-[12.5px] leading-[19px] text-[#656062] select-none"
               >
-                I agree to the{' '}
+                {tx('register.termsAgreePrefix', 'I agree to the')}{' '}
                 <button
                   type="button"
                   onClick={() => setIsTermsModalOpen(true)}
                   className="font-semibold text-[#038593] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#02A9B7] rounded"
                 >
-                  Terms of Service
+                  {tx('register.termsOfService', 'Terms of Service')}
                 </button>{' '}
-                and{' '}
+                {tx('register.termsAnd', 'and')}{' '}
                 <button
                   type="button"
                   onClick={() => setIsPrivacyModalOpen(true)}
                   className="font-semibold text-[#038593] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#02A9B7] rounded"
                 >
-                  Privacy Policy
+                  {tx('register.privacyPolicy', 'Privacy Policy')}
                 </button>
               </label>
             </div>
@@ -595,15 +617,18 @@ export function StepAccount({ onChangeRole, onSuccess }: StepAccountProps) {
         </div>
 
         {/* Privacy Note + Sign In Link */}
-        <div className="mt-5 space-y-2 text-center">
+        <div className="mt-4 space-y-1.5 text-center">
           <p className="inline-flex items-center justify-center gap-1.5 text-[12px] text-[#656062]">
             <Lock className="h-3.5 w-3.5 text-[#656062]" aria-hidden="true" />
-            <span>Your details are only shared with your company&apos;s Admin.</span>
+            <span>
+              {tx('register.privacyNote', "Your details are only shared with your company's Admin.")}
+            </span>
           </p>
-          <p className="text-[13px] text-[#656062]">
+          <p className="text-[12.5px] sm:text-[13px] text-[#656062]">
             {tx('register.alreadyHaveAccount', 'Already have an account?')}{' '}
             <Link
               href="/login"
+              onClick={onExitToSignIn}
               className="font-semibold text-[#038593] hover:text-[#026A75] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#02A9B7] rounded"
             >
               {tx('register.signIn', 'Sign in')}
@@ -611,13 +636,13 @@ export function StepAccount({ onChangeRole, onSuccess }: StepAccountProps) {
           </p>
         </div>
 
-        {/* Continue Button (Full width on mobile, right-aligned on desktop matching design) */}
-        <div className="mt-5 flex sm:justify-end">
+        {/* Continue Button */}
+        <div className="mt-4 flex sm:justify-end">
           <button
             type="submit"
             disabled={isSubmitting}
             aria-busy={isSubmitting}
-            className="flex h-[50px] w-full sm:w-auto sm:min-w-[164px] items-center justify-center gap-2 rounded-[14px] bg-[#038593] px-6 text-[15px] font-semibold text-[#FCFDFE] shadow-[0_6px_16px_rgba(3,133,147,0.2)] hover:bg-[#02717D] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#02A9B7] focus-visible:ring-offset-2 transition-all disabled:cursor-not-allowed disabled:opacity-75"
+            className="flex h-[48px] w-full sm:w-auto sm:min-w-[164px] items-center justify-center gap-2 rounded-[12px] bg-[#038593] px-6 text-[15px] font-semibold text-[#FCFDFE] shadow-[0_6px_16px_rgba(3,133,147,0.2)] hover:bg-[#02717D] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#02A9B7] focus-visible:ring-offset-2 transition-all disabled:cursor-not-allowed disabled:opacity-75"
           >
             {isSubmitting ? (
               <>

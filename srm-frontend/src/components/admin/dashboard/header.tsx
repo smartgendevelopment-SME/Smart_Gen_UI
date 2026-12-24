@@ -7,6 +7,7 @@ import { useDispatch, useSelector } from "react-redux"
 import { RootState } from "@/store/store"
 import { logout } from "@/store/slices/authSlice"
 import { clearAuthCookiesAndStorage } from "@/lib/auth/signInService"
+import { clearRegisterDraft } from "@/store/registration/registerStore"
 import { getSupabaseBrowserClient } from "@/lib/supabase/client"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/ui-admin-dashboard/avatar"
 import {
@@ -99,6 +100,7 @@ export function DashboardHeader() {
     if (supabase) {
       await supabase.auth.signOut().catch(() => undefined)
     }
+    clearRegisterDraft()
     clearAuthCookiesAndStorage()
     dispatch(logout())
     router.push("/login")

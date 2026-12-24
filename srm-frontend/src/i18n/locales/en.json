@@ -59,7 +59,8 @@
     "tags": "Customer Tags",
     "saving": "Saving...",
     "saveProfile": "Save Customer Profile",
-    "optional": "Optional"
+    "optional": "Optional",
+    "selectLanguage": "Select language"
   },
   "settings": {
     "title": "System Settings",
@@ -720,6 +721,50 @@
     "continue": "Continue",
     "creatingAccount": "Creating account...",
     "alreadyHaveAccount": "Already have an account?",
-    "signIn": "Sign in"
+    "signIn": "Sign in",
+    "registeringAs": "Registering as",
+    "changeRole": "Change",
+    "emailHelper": "We'll verify this in step 3",
+    "privacyNote": "Your details are only shared with your company's Admin.",
+    "askAdminLink": "Ask your administrator",
+    "inviteCodeLabel": "Administrator invitation code",
+    "inviteCodePlaceholder": "Enter invite code from your admin",
+    "inviteCodeHelper": "Admin accounts need an invitation link or code from an existing administrator.",
+    "inviteApplied": "Invitation code applied:",
+    "termsAgreePrefix": "I agree to the",
+    "termsOfService": "Terms of Service",
+    "termsAnd": "and",
+    "privacyPolicy": "Privacy Policy",
+    "aria": {
+      "progressRegion": "Registration progress",
+      "stepsList": "Registration steps",
+      "homeLink": "SmartGen",
+      "countryCode": "Country calling code {{code}}"
+    },
+    "passwordStrength": {
+      "caption": "At least 8 characters with a number and a symbol",
+      "requirementsLabel": "Password requirements",
+      "minLength": "At least 8 characters",
+      "hasLetter": "Contains a letter",
+      "hasNumber": "Contains a number",
+      "hasSymbol": "Contains a symbol"
+    },
+    "verify": {
+      "heading": "Confirm your email",
+      "subtitlePrefix": "Your unverified account has been created. We sent a verification link/code to",
+      "pendingTitle": "Account created (pending verification)",
+      "roleSelected": "Role selected:",
+      "pendingHint": "Check your inbox to verify your email and continue onboarding.",
+      "resend": "Resend email",
+      "resending": "Sending...",
+      "resendCooldown": "Resend in {{seconds}}s",
+      "goToSignIn": "Go to Sign in",
+      "editAccount": "Edit account details",
+      "cancelRegistration": "Cancel registration",
+      "missingSessionTitle": "Account details needed first",
+      "missingSessionBody": "We couldn't find an active registration session for this step. Complete Step 2 (Account details) first, or sign in if you already created your account.",
+      "goToAccountStep": "Go to Account details",
+      "chooseRoleStep": "Choose a role"
+    }
   }
 }

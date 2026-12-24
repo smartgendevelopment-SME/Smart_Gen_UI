@@ -32,9 +32,10 @@ const ROLE_ICONS: Record<RegisterRoleId, React.ComponentType<{ className?: strin
 
 interface StepRoleProps {
   onContinue: () => void;
+  onExitToSignIn?: () => void;
 }
 
-export function StepRole({ onContinue }: StepRoleProps) {
+export function StepRole({ onContinue, onExitToSignIn }: StepRoleProps) {
   const { t } = useTranslation();
   const mounted = useIsMounted();
 
@@ -70,16 +71,16 @@ export function StepRole({ onContinue }: StepRoleProps) {
   };
 
   return (
-    <div className="w-full max-w-[600px] mx-auto">
+    <div className="w-full max-w-[580px] mx-auto">
       {/* Heading */}
-      <div className="text-center mb-7">
+      <div className="text-center mb-6">
         <h1
           id="register-role-heading"
-          className="text-[26px] sm:text-[28px] font-bold leading-[34px] text-[#038593]"
+          className="text-[24px] sm:text-[26px] font-bold leading-[32px] text-[#038593]"
         >
           {tx('register.roleHeading', 'Create your account')}
         </h1>
-        <p className="mt-2 mx-auto max-w-[420px] text-[14px] sm:text-[15px] leading-[22px] text-[#656062]">
+        <p className="mt-2 mx-auto max-w-[420px] text-[13.5px] sm:text-[14.5px] leading-[21px] text-[#656062]">
           {tx(
             'register.roleSubtitle',
             "First, choose the role that matches your work. You'll only see the screens for your role.",
@@ -112,15 +113,15 @@ export function StepRole({ onContinue }: StepRoleProps) {
                 }`}
               >
                 {/* Icon + Mobile/Desktop Header */}
-                <div className="flex shrink-0 sm:w-full items-center justify-between sm:mb-3.5">
+                <div className="flex shrink-0 sm:w-full items-center justify-between sm:mb-3">
                   <span
-                    className={`flex h-11 w-11 items-center justify-center rounded-full transition-colors ${
+                    className={`flex h-10 w-10 items-center justify-center rounded-full transition-colors ${
                       isSelected
                         ? 'bg-[#038593] text-white'
                         : 'bg-[#E9F5F6] text-[#038593] group-hover:bg-[#DCF0F2]'
                     }`}
                   >
-                    <Icon className="h-5 w-5" aria-hidden="true" />
+                    <Icon className="h-[18px] w-[18px]" aria-hidden="true" />
                   </span>
 
                   {/* Desktop right badges & radio */}
@@ -136,7 +137,7 @@ export function StepRole({ onContinue }: StepRoleProps) {
                     )}
                     <span
                       aria-hidden="true"
-                      className={`flex h-5 w-5 items-center justify-center rounded-full border transition-colors ${
+                      className={`flex h-[18px] w-[18px] items-center justify-center rounded-full border transition-colors ${
                         isSelected
                           ? 'border-[#038593] bg-[#038593] text-white'
                           : 'border-[#D9E7E8] bg-white'
@@ -163,7 +164,7 @@ export function StepRole({ onContinue }: StepRoleProps) {
                       </span>
                     )}
                   </div>
-                  <p className="mt-1 text-[12.5px] leading-[18px] text-[#656062]">
+                  <p className="mt-1 text-[12px] leading-[17.5px] text-[#656062]">
                     {tx(`register.roles.${item.id}.description`, item.description)}
                   </p>
                 </div>
@@ -171,7 +172,7 @@ export function StepRole({ onContinue }: StepRoleProps) {
                 {/* Mobile Radio Indicator */}
                 <span
                   aria-hidden="true"
-                  className={`flex sm:hidden h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-colors ${
+                  className={`flex sm:hidden h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full border transition-colors ${
                     isSelected
                       ? 'border-[#038593] bg-[#038593] text-white'
                       : 'border-[#D9E7E8] bg-white'
@@ -192,7 +193,7 @@ export function StepRole({ onContinue }: StepRoleProps) {
                 <div className="flex items-center gap-2.5 text-[13px] font-medium text-[#038593]">
                   <CheckCircle2 className="h-4 w-4 shrink-0 text-[#02A9B7]" aria-hidden="true" />
                   <span>
-                    Invitation code applied:{' '}
+                    {tx('register.inviteApplied', 'Invitation code applied:')}{' '}
                     <code className="rounded bg-[#E9F5F6] px-1.5 py-0.5 font-mono text-xs font-semibold">
                       {inviteCode}
                     </code>
@@ -205,7 +206,7 @@ export function StepRole({ onContinue }: StepRoleProps) {
                   htmlFor="admin-invite-code"
                   className="mb-1.5 block text-[13px] font-semibold text-[#656062]"
                 >
-                  Administrator invitation code
+                  {tx('register.inviteCodeLabel', 'Administrator invitation code')}
                 </label>
                 <div className="relative">
                   <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5">
@@ -214,7 +215,10 @@ export function StepRole({ onContinue }: StepRoleProps) {
                   <input
                     id="admin-invite-code"
                     type="text"
-                    placeholder="Enter invite code from your admin"
+                    placeholder={tx(
+                      'register.inviteCodePlaceholder',
+                      'Enter invite code from your admin',
+                    )}
                     value={inviteCode}
                     onChange={(e) => {
                       setInviteCode(e.target.value);
@@ -240,7 +244,10 @@ export function StepRole({ onContinue }: StepRoleProps) {
                   </p>
                 ) : (
                   <p className="mt-1.5 text-[12px] text-[#656062]">
-                    Admin accounts need an invitation link or code from an existing administrator.
+                    {tx(
+                      'register.inviteCodeHelper',
+                      'Admin accounts need an invitation link or code from an existing administrator.',
+                    )}
                   </p>
                 )}
               </div>
@@ -255,7 +262,7 @@ export function StepRole({ onContinue }: StepRoleProps) {
         )}
 
         {/* Info Note Banner */}
-        <div className="mt-5 flex items-start gap-2.5 rounded-[14px] border border-[#D9E7E8] bg-[#E5F0F1] px-4 py-3 text-[12.5px] leading-[18px] text-[#4E595B]">
+        <div className="mt-4 flex items-start gap-2.5 rounded-[12px] border border-[#D9E7E8] bg-[#E5EFF0] px-4 py-3 text-[12px] leading-[17.5px] text-[#4E595B]">
           <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#038593]" aria-hidden="true" />
           <p>
             {tx(
@@ -266,11 +273,11 @@ export function StepRole({ onContinue }: StepRoleProps) {
         </div>
 
         {/* Continue Button */}
-        <div className="mt-5">
+        <div className="mt-4">
           <button
             type="submit"
             disabled={!role}
-            className="flex h-[50px] w-full items-center justify-center rounded-[14px] bg-[#038593] px-5 text-[15px] font-semibold text-[#FCFDFE] shadow-[0_6px_16px_rgba(3,133,147,0.2)] hover:bg-[#02717D] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#02A9B7] focus-visible:ring-offset-2 transition-all disabled:cursor-not-allowed disabled:bg-[#DCE7E8] disabled:text-[#656062]/70 disabled:shadow-none"
+            className="flex h-[48px] w-full items-center justify-center rounded-[12px] bg-[#038593] px-5 text-[15px] font-semibold text-[#FCFDFE] shadow-[0_6px_16px_rgba(3,133,147,0.2)] hover:bg-[#02717D] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#02A9B7] focus-visible:ring-offset-2 transition-all disabled:cursor-not-allowed disabled:bg-[#D8E4E5] disabled:text-[#656062]/75 disabled:shadow-none"
           >
             {tx('register.continue', 'Continue')}
           </button>
@@ -278,24 +285,24 @@ export function StepRole({ onContinue }: StepRoleProps) {
       </form>
 
       {/* Bottom Links */}
-      <div className="mt-5 space-y-1.5 text-center text-[13px] text-[#656062]">
+      <div className="mt-5 space-y-1.5 text-center text-[12.5px] sm:text-[13px] text-[#656062]">
         <p>
           {tx('register.alreadyHaveAccount', 'Already have an account?')}{' '}
           <Link
             href="/login"
+            onClick={onExitToSignIn}
             className="font-semibold text-[#038593] hover:text-[#026A75] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#02A9B7] rounded"
           >
             {tx('register.signIn', 'Sign in')}
           </Link>
         </p>
         <p className="hidden sm:block text-[12.5px]">
-          Not sure which role to pick?{' '}
           <button
             type="button"
             onClick={() => setShowRoleGuide(true)}
             className="font-semibold text-[#038593] hover:text-[#026A75] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#02A9B7] rounded"
           >
-            Ask your administrator
+            {tx('register.askAdminLink', 'Ask your administrator')}
           </button>
         </p>
       </div>
@@ -330,8 +337,10 @@ export function StepRole({ onContinue }: StepRoleProps) {
             <ul className="mt-4 space-y-2.5 text-[13px] text-[#4E595B]">
               {REGISTER_ROLES.map((item) => (
                 <li key={item.id} className="rounded-xl border border-[#D9E7E8] bg-[#FCFDFE] p-3">
-                  <span className="font-semibold text-[#038593]">{item.title}:</span>{' '}
-                  {item.description}
+                  <span className="font-semibold text-[#038593]">
+                    {tx(`register.roles.${item.id}.title`, item.title)}:
+                  </span>{' '}
+                  {tx(`register.roles.${item.id}.description`, item.description)}
                 </li>
               ))}
             </ul>

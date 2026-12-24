@@ -2,6 +2,8 @@
 
 import React from 'react';
 import { Check, Circle } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import { useIsMounted } from '@/hooks/useIsMounted';
 import { evaluatePasswordRules } from '@/lib/auth/registerSchema';
 
 interface PasswordStrengthProps {
@@ -13,12 +15,16 @@ interface PasswordStrengthProps {
 export function PasswordStrength({
   password,
   showChecklist = false,
-  caption = 'At least 8 characters with a number and a symbol',
+  caption,
 }: PasswordStrengthProps) {
+  const { t } = useTranslation();
+  const mounted = useIsMounted();
   const rules = evaluatePasswordRules(password);
   const strength = rules.score;
 
   if (!password && !showChecklist) return null;
+
+  const tx = (key: string, fallback: string) => (mounted ? t(key, fallback) : fallback);
 
   const getSegmentColor = (level: number) => {
     if (!password || level > strength) return 'bg-[#D9E7E8]';
@@ -28,11 +34,31 @@ export function PasswordStrength({
     return 'bg-[#038593]';
   };
 
+  const resolvedCaption =
+    caption ??
+    tx('register.passwordStrength.caption', 'At least 8 characters with a number and a symbol');
+
   const checklistItems = [
-    { key: 'minLength', label: 'At least 8 characters', met: rules.minLength },
-    { key: 'hasLetter', label: 'Contains a letter', met: rules.hasLetter },
-    { key: 'hasNumber', label: 'Contains a number', met: rules.hasNumber },
-    { key: 'hasSymbol', label: 'Contains a symbol', met: rules.hasSymbol },
+    {
+      key: 'minLength',
+      label: tx('register.passwordStrength.minLength', 'At least 8 characters'),
+      met: rules.minLength,
+    },
+    {
+      key: 'hasLetter',
+      label: tx('register.passwordStrength.hasLetter', 'Contains a letter'),
+      met: rules.hasLetter,
+    },
+    {
+      key: 'hasNumber',
+      label: tx('register.passwordStrength.hasNumber', 'Contains a number'),
+      met: rules.hasNumber,
+    },
+    {
+      key: 'hasSymbol',
+      label: tx('register.passwordStrength.hasSymbol', 'Contains a symbol'),
+      met: rules.hasSymbol,
+    },
   ];
 
   return (
@@ -48,10 +74,10 @@ export function PasswordStrength({
 
       {showChecklist && (
         <>
-          <p className="mt-1.5 text-[11px] leading-[16px] text-[#656062]">{caption}</p>
+          <p className="mt-1.5 text-[11px] leading-[16px] text-[#656062]">{resolvedCaption}</p>
           {password.length > 0 && (
             <ul
-              aria-label="Password requirements"
+              aria-label={tx('register.passwordStrength.requirementsLabel', 'Password requirements')}
               className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-[11px] leading-[16px]"
             >
               {checklistItems.map((item) => (

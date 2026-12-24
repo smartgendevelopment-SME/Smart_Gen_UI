@@ -4,8 +4,10 @@ import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import type { AccountFormValues, RegisterRoleId } from '@/lib/auth/registerSchema';
 
+export const REGISTER_DRAFT_STORAGE_KEY = 'smartgen_register_draft';
+
 export interface RegisterDraftState {
-  // Persisted in sessionStorage (never includes passwords)
+  // Persisted in sessionStorage (never includes passwords or tokens)
   role: RegisterRoleId | null;
   inviteCode: string;
   inviteFromUrl: boolean;
@@ -17,10 +19,12 @@ export interface RegisterDraftState {
   accountCreated: boolean;
   createdEmail: string | null;
   createdUserId: string | null;
+  resendAvailableAt: number | null;
 
   // In-memory only (excluded from sessionStorage persistence)
   password: string;
   confirmPassword: string;
+  registrationToken: string | null;
 
   // Actions
   setRole: (role: RegisterRoleId) => void;
@@ -30,7 +34,13 @@ export interface RegisterDraftState {
     field: K,
     value: AccountFormValues[K],
   ) => void;
-  markAccountCreated: (payload: { email: string; userId: string | null }) => void;
+  markAccountCreated: (payload: {
+    email: string;
+    userId: string | null;
+    cooldownSeconds?: number | null;
+  }) => void;
+  setResendCooldown: (cooldownSeconds: number | null) => void;
+  setRegistrationToken: (token: string | null) => void;
   resetDraft: () => void;
 }
 
@@ -46,6 +56,7 @@ const initialPersistedState = {
   accountCreated: false,
   createdEmail: null as string | null,
   createdUserId: null as string | null,
+  resendAvailableAt: null as number | null,
 };
 
 const noopStorage: Storage = {
@@ -63,8 +74,21 @@ export const useRegisterStore = create<RegisterDraftState>()(
       ...initialPersistedState,
       password: '',
       confirmPassword: '',
+      registrationToken: null,
 
-      setRole: (role) => set({ role }),
+      setRole: (role) =>
+        set((state) => {
+          if (state.role !== role && state.accountCreated) {
+            return {
+              role,
+              accountCreated: false,
+              createdEmail: null,
+              createdUserId: null,
+              resendAvailableAt: null,
+            };
+          }
+          return { role };
+        }),
 
       setInviteCode: (inviteCode) => set({ inviteCode }),
 
@@ -76,35 +100,59 @@ export const useRegisterStore = create<RegisterDraftState>()(
 
       setAccountField: (field, value) =>
         set((state) => {
-          // If the user changes email after creating an unverified account, reset accountCreated flag
-          if (field === 'email' && state.createdEmail && String(value).trim().toLowerCase() !== state.createdEmail) {
-            return { [field]: value, accountCreated: false, createdEmail: null, createdUserId: null } as Partial<RegisterDraftState>;
+          if (
+            field === 'email' &&
+            state.createdEmail &&
+            String(value).trim().toLowerCase() !== state.createdEmail
+          ) {
+            return {
+              [field]: value,
+              accountCreated: false,
+              createdEmail: null,
+              createdUserId: null,
+              resendAvailableAt: null,
+            } as Partial<RegisterDraftState>;
           }
           return { [field]: value } as Partial<RegisterDraftState>;
         }),
 
-      markAccountCreated: ({ email, userId }) =>
+      markAccountCreated: ({ email, userId, cooldownSeconds }) =>
         set({
           accountCreated: true,
           createdEmail: email.trim().toLowerCase(),
           createdUserId: userId,
+          resendAvailableAt:
+            typeof cooldownSeconds === 'number' && cooldownSeconds > 0
+              ? Date.now() + cooldownSeconds * 1000
+              : null,
           password: '',
           confirmPassword: '',
         }),
+
+      setResendCooldown: (cooldownSeconds) =>
+        set({
+          resendAvailableAt:
+            typeof cooldownSeconds === 'number' && cooldownSeconds > 0
+              ? Date.now() + cooldownSeconds * 1000
+              : null,
+        }),
+
+      setRegistrationToken: (registrationToken) => set({ registrationToken }),
 
       resetDraft: () =>
         set({
           ...initialPersistedState,
           password: '',
           confirmPassword: '',
+          registrationToken: null,
         }),
     }),
     {
-      name: 'smartgen_register_draft',
+      name: REGISTER_DRAFT_STORAGE_KEY,
       storage: createJSONStorage(() =>
         typeof window !== 'undefined' ? window.sessionStorage : noopStorage,
       ),
-      // Strictly exclude password & confirmPassword from sessionStorage
+      // Strictly exclude passwords & tokens from sessionStorage
       partialize: (state) => ({
         role: state.role,
         inviteCode: state.inviteCode,
@@ -117,7 +165,19 @@ export const useRegisterStore = create<RegisterDraftState>()(
         accountCreated: state.accountCreated,
         createdEmail: state.createdEmail,
         createdUserId: state.createdUserId,
+        resendAvailableAt: state.resendAvailableAt,
       }),
     },
   ),
 );
+
+/**
+ * Clears all persisted and in-memory registration draft data.
+ * Call after final submit, on cancel, or on sign-out.
+ */
+export function clearRegisterDraft(): void {
+  useRegisterStore.getState().resetDraft();
+  if (typeof window !== 'undefined') {
+    window.sessionStorage.removeItem(REGISTER_DRAFT_STORAGE_KEY);
+  }
+}

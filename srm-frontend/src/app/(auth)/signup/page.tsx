@@ -1,4 +1,4 @@
-﻿import { Suspense } from 'react';
+import { Suspense } from 'react';
 import { Loader2 } from 'lucide-react';
 import { SmartGenSignupWizard } from '@/components/signup/smartgen/signup-wizard';
 

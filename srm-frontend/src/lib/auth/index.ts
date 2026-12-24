@@ -38,9 +38,24 @@ export type {
   AccountFormValues,
   AccountFieldErrors,
 } from './registerSchema';
-export { createAccount, resendVerificationEmail } from './registerService';
+export {
+  createAccount,
+  resendVerificationEmail,
+  verifyEmailCode,
+  generateIdempotencyKey,
+} from './registerService';
 export type {
   CreateAccountInput,
   CreateAccountResult,
+  ResendVerificationResult,
+  VerifyEmailCodeResult,
   RegisterServiceDeps,
 } from './registerService';
+export {
+  SENSITIVE_REGISTRATION_URL_PARAMS,
+  parseWizardStepParam,
+  extractAndStripSensitiveParams,
+  buildStepQuery,
+  resolveWizardStep,
+} from './registerWizardState';
+export type { RegistrationStepNumber } from './registerWizardState';
