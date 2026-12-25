@@ -3,8 +3,10 @@
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import type { AccountFormValues, RegisterRoleId } from '@/lib/auth/registerSchema';
+import type { BranchSummary, CompanySummary } from '@/lib/auth/registerCompanyService';
 
 export const REGISTER_DRAFT_STORAGE_KEY = 'smartgen_register_draft';
+export const DEFAULT_VERIFY_RESEND_COOLDOWN_SECONDS = 45;
 
 export interface RegisterDraftState {
   // Persisted in sessionStorage (never includes passwords or tokens)
@@ -19,17 +21,23 @@ export interface RegisterDraftState {
   accountCreated: boolean;
   createdEmail: string | null;
   createdUserId: string | null;
+  emailVerified: boolean;
   resendAvailableAt: number | null;
+  selectedCompany: CompanySummary | null;
+  selectedBranches: BranchSummary[];
+  primaryBranchId: string | null;
 
   // In-memory only (excluded from sessionStorage persistence)
   password: string;
   confirmPassword: string;
   registrationToken: string | null;
+  pendingVerifyCode: string | null;
 
   // Actions
   setRole: (role: RegisterRoleId) => void;
   setInviteCode: (code: string) => void;
   syncInviteFromUrl: (code: string) => void;
+  setPendingVerifyCode: (code: string | null) => void;
   setAccountField: <K extends keyof AccountFormValues>(
     field: K,
     value: AccountFormValues[K],
@@ -39,8 +47,12 @@ export interface RegisterDraftState {
     userId: string | null;
     cooldownSeconds?: number | null;
   }) => void;
+  markEmailVerified: (registrationToken?: string | null) => void;
   setResendCooldown: (cooldownSeconds: number | null) => void;
   setRegistrationToken: (token: string | null) => void;
+  setSelectedCompany: (company: CompanySummary | null) => void;
+  toggleBranchSelection: (branch: BranchSummary) => void;
+  setPrimaryBranch: (branchId: string) => void;
   resetDraft: () => void;
 }
 
@@ -56,7 +68,11 @@ const initialPersistedState = {
   accountCreated: false,
   createdEmail: null as string | null,
   createdUserId: null as string | null,
+  emailVerified: false,
   resendAvailableAt: null as number | null,
+  selectedCompany: null as CompanySummary | null,
+  selectedBranches: [] as BranchSummary[],
+  primaryBranchId: null as string | null,
 };
 
 const noopStorage: Storage = {
@@ -75,6 +91,7 @@ export const useRegisterStore = create<RegisterDraftState>()(
       password: '',
       confirmPassword: '',
       registrationToken: null,
+      pendingVerifyCode: null,
 
       setRole: (role) =>
         set((state) => {
@@ -84,7 +101,10 @@ export const useRegisterStore = create<RegisterDraftState>()(
               accountCreated: false,
               createdEmail: null,
               createdUserId: null,
+              emailVerified: false,
               resendAvailableAt: null,
+              registrationToken: null,
+              pendingVerifyCode: null,
             };
           }
           return { role };
@@ -98,6 +118,8 @@ export const useRegisterStore = create<RegisterDraftState>()(
         set({ inviteCode: trimmed, inviteFromUrl: true });
       },
 
+      setPendingVerifyCode: (pendingVerifyCode) => set({ pendingVerifyCode }),
+
       setAccountField: (field, value) =>
         set((state) => {
           if (
@@ -110,7 +132,10 @@ export const useRegisterStore = create<RegisterDraftState>()(
               accountCreated: false,
               createdEmail: null,
               createdUserId: null,
+              emailVerified: false,
               resendAvailableAt: null,
+              registrationToken: null,
+              pendingVerifyCode: null,
             } as Partial<RegisterDraftState>;
           }
           return { [field]: value } as Partial<RegisterDraftState>;
@@ -121,13 +146,24 @@ export const useRegisterStore = create<RegisterDraftState>()(
           accountCreated: true,
           createdEmail: email.trim().toLowerCase(),
           createdUserId: userId,
+          emailVerified: false,
           resendAvailableAt:
-            typeof cooldownSeconds === 'number' && cooldownSeconds > 0
-              ? Date.now() + cooldownSeconds * 1000
-              : null,
+            Date.now() +
+            (typeof cooldownSeconds === 'number' && cooldownSeconds > 0
+              ? cooldownSeconds
+              : DEFAULT_VERIFY_RESEND_COOLDOWN_SECONDS) *
+              1000,
           password: '',
           confirmPassword: '',
         }),
+
+      markEmailVerified: (registrationToken) =>
+        set((state) => ({
+          emailVerified: true,
+          pendingVerifyCode: null,
+          registrationToken:
+            registrationToken !== undefined ? registrationToken : state.registrationToken,
+        })),
 
       setResendCooldown: (cooldownSeconds) =>
         set({
@@ -139,12 +175,57 @@ export const useRegisterStore = create<RegisterDraftState>()(
 
       setRegistrationToken: (registrationToken) => set({ registrationToken }),
 
+      setSelectedCompany: (selectedCompany) =>
+        set((state) => {
+          // Changing or clearing company always clears previously selected branches
+          if (state.selectedCompany?.id !== selectedCompany?.id) {
+            return {
+              selectedCompany,
+              selectedBranches: [],
+              primaryBranchId: null,
+            };
+          }
+          return { selectedCompany };
+        }),
+
+      toggleBranchSelection: (branch) =>
+        set((state) => {
+          // Never allow selecting a branch that does not belong to the chosen company
+          if (!state.selectedCompany || branch.companyId !== state.selectedCompany.id) {
+            return state;
+          }
+          const exists = state.selectedBranches.some((b) => b.id === branch.id);
+          if (exists) {
+            const nextBranches = state.selectedBranches.filter((b) => b.id !== branch.id);
+            const nextPrimary =
+              state.primaryBranchId === branch.id
+                ? (nextBranches[0]?.id ?? null)
+                : state.primaryBranchId;
+            return {
+              selectedBranches: nextBranches,
+              primaryBranchId: nextPrimary,
+            };
+          }
+          const nextBranches = [...state.selectedBranches, branch];
+          return {
+            selectedBranches: nextBranches,
+            primaryBranchId: state.primaryBranchId ?? branch.id,
+          };
+        }),
+
+      setPrimaryBranch: (branchId) =>
+        set((state) => {
+          if (!state.selectedBranches.some((b) => b.id === branchId)) return state;
+          return { primaryBranchId: branchId };
+        }),
+
       resetDraft: () =>
         set({
           ...initialPersistedState,
           password: '',
           confirmPassword: '',
           registrationToken: null,
+          pendingVerifyCode: null,
         }),
     }),
     {
@@ -152,7 +233,7 @@ export const useRegisterStore = create<RegisterDraftState>()(
       storage: createJSONStorage(() =>
         typeof window !== 'undefined' ? window.sessionStorage : noopStorage,
       ),
-      // Strictly exclude passwords & tokens from sessionStorage
+      // Strictly exclude passwords, OTP codes & tokens from sessionStorage
       partialize: (state) => ({
         role: state.role,
         inviteCode: state.inviteCode,
@@ -165,7 +246,11 @@ export const useRegisterStore = create<RegisterDraftState>()(
         accountCreated: state.accountCreated,
         createdEmail: state.createdEmail,
         createdUserId: state.createdUserId,
+        emailVerified: state.emailVerified,
         resendAvailableAt: state.resendAvailableAt,
+        selectedCompany: state.selectedCompany,
+        selectedBranches: state.selectedBranches,
+        primaryBranchId: state.primaryBranchId,
       }),
     },
   ),

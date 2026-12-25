@@ -22,6 +22,11 @@ import {
   resolveWizardStep,
 } from './registerWizardState';
 import {
+  fetchCompanyBranches,
+  getCompanyInitials,
+  searchCompanies,
+} from './registerCompanyService';
+import {
   REGISTER_DRAFT_STORAGE_KEY,
   clearRegisterDraft,
   useRegisterStore,
@@ -568,6 +573,7 @@ test('i18n locales en, si, ta include all register accessibility and password st
       aria?: Record<string, unknown>;
       passwordStrength?: Record<string, unknown>;
       verify?: Record<string, unknown>;
+      branch?: Record<string, unknown>;
     };
   };
 
@@ -595,5 +601,179 @@ test('i18n locales en, si, ta include all register accessibility and password st
         `${lang}: missing register.verify.${verifyKey}`,
       );
     }
+    for (const branchKey of Object.keys(en.register?.branch ?? {})) {
+      assert.ok(
+        typeof data.register?.branch?.[branchKey] === 'string' &&
+          String(data.register?.branch?.[branchKey]).length > 0,
+        `${lang}: missing register.branch.${branchKey}`,
+      );
+    }
   }
+});
+
+test('Step 3 & Step 4 wizard guards separate invite/verify params and block Step 4 until verified', () => {
+  const split = extractAndStripSensitiveParams('?step=3&invite=ADM-1&code=123456&token=jwt-x');
+  assert.equal(split.extractedInviteCode, 'ADM-1');
+  assert.equal(split.extractedVerifyCode, '123456');
+  assert.equal(split.sanitizedQuery, 'step=3');
+
+  assert.equal(parseWizardStepParam('4'), 4);
+  assert.equal(resolveWizardStep({ requestedStep: 4, role: null, inviteCode: '', emailVerified: true }), 1);
+  assert.equal(resolveWizardStep({ requestedStep: 4, role: 'FRONT_DESK', inviteCode: '', emailVerified: false }), 3);
+  assert.equal(resolveWizardStep({ requestedStep: 4, role: 'FRONT_DESK', inviteCode: '', emailVerified: true }), 4);
+});
+
+test('useRegisterStore enforces branch ownership, primary promotion, default 45s cooldown, and memory-only OTP code', () => {
+  const storageMap = new Map<string, string>();
+  const mockSessionStorage = {
+    get length() {
+      return storageMap.size;
+    },
+    clear: () => storageMap.clear(),
+    getItem: (key: string) => storageMap.get(key) ?? null,
+    key: (idx: number) => Array.from(storageMap.keys())[idx] ?? null,
+    removeItem: (key: string) => {
+      storageMap.delete(key);
+    },
+    setItem: (key: string, value: string) => {
+      storageMap.set(key, value);
+    },
+  };
+
+  const originalWindow = (globalThis as { window?: unknown }).window;
+  (globalThis as { window?: unknown }).window = { sessionStorage: mockSessionStorage };
+  useRegisterStore.persist.setOptions({
+    storage: createJSONStorage(() => mockSessionStorage),
+  });
+
+  try {
+    clearRegisterDraft();
+    const store = useRegisterStore.getState();
+    store.setRole('FRONT_DESK');
+    store.setPendingVerifyCode('987654');
+    store.markAccountCreated({ email: 'amara@smartgen.lk', userId: 'u-1' });
+
+    const persistedBeforeVerify = storageMap.get(REGISTER_DRAFT_STORAGE_KEY) ?? '';
+    assert.equal(persistedBeforeVerify.includes('987654'), false);
+    const remainingMs = (useRegisterStore.getState().resendAvailableAt ?? 0) - Date.now();
+    assert.ok(remainingMs > 40000 && remainingMs <= 46000, 'Default resend cooldown should be ~45 s');
+
+    store.markEmailVerified('mem-reg-token');
+    assert.equal(useRegisterStore.getState().emailVerified, true);
+    assert.equal(useRegisterStore.getState().pendingVerifyCode, null);
+    assert.equal(useRegisterStore.getState().registrationToken, 'mem-reg-token');
+    assert.equal((storageMap.get(REGISTER_DRAFT_STORAGE_KEY) ?? '').includes('mem-reg-token'), false);
+
+    // Company & branch invariants
+    const companyA = { id: 'comp-a', name: 'Lanka Care Group', code: 'SG-4K7M-2Q9X', logoInitials: 'LC' };
+    const companyB = { id: 'comp-b', name: 'Kandy Tech', code: 'SG-1111-2222', logoInitials: 'KT' };
+    const colombo = { id: 'br-1', companyId: 'comp-a', name: 'Colombo Main', address: 'Galle Rd' };
+    const kandy = { id: 'br-2', companyId: 'comp-a', name: 'Kandy', address: 'Peradeniya Rd' };
+    const foreignBranch = { id: 'br-x', companyId: 'comp-b', name: 'Foreign Branch', address: 'Elsewhere' };
+
+    store.setSelectedCompany(companyA);
+    store.toggleBranchSelection(foreignBranch);
+    assert.equal(useRegisterStore.getState().selectedBranches.length, 0);
+
+    store.toggleBranchSelection(colombo);
+    store.toggleBranchSelection(kandy);
+    assert.equal(useRegisterStore.getState().primaryBranchId, 'br-1');
+
+    // Unselecting primary promotes the next selected branch automatically
+    store.toggleBranchSelection(colombo);
+    assert.equal(useRegisterStore.getState().primaryBranchId, 'br-2');
+
+    // Switching company clears branches immediately
+    store.setSelectedCompany(companyB);
+    assert.equal(useRegisterStore.getState().selectedBranches.length, 0);
+    assert.equal(useRegisterStore.getState().primaryBranchId, null);
+
+    // Changing email resets email verification state
+    store.setAccountField('email', 'different@smartgen.lk');
+    assert.equal(useRegisterStore.getState().emailVerified, false);
+    assert.equal(useRegisterStore.getState().registrationToken, null);
+  } finally {
+    clearRegisterDraft();
+    if (originalWindow === undefined) {
+      delete (globalThis as { window?: unknown }).window;
+    } else {
+      (globalThis as { window?: unknown }).window = originalWindow;
+    }
+  }
+});
+
+test('registerCompanyService searches companies, filters foreign branches, and handles empty/abort/error states', async () => {
+  assert.equal(getCompanyInitials('Lanka Care Group'), 'LC');
+  assert.equal(getCompanyInitials('SmartGen'), 'SM');
+
+  let capturedAuth = '';
+  const searchOk = await searchCompanies('Lanka', {
+    apiBaseUrl: 'https://api.example.com',
+    registrationToken: 'tok-abc',
+    hasSupabaseConfig: () => false,
+    fetchImpl: (async (_url, init) => {
+      capturedAuth = ((init?.headers ?? {}) as Record<string, string>).Authorization ?? '';
+      return new Response(
+        JSON.stringify({
+          data: [{ id: 'c1', name: 'Lanka Repair Hub', code: 'SG-4K7M-2Q9X' }],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    }) as typeof fetch,
+  });
+  assert.equal(capturedAuth, 'Bearer tok-abc');
+  assert.equal(searchOk.ok, true);
+  assert.equal(searchOk.companies.length, 1);
+  assert.equal(searchOk.companies[0].logoInitials, 'LR');
+
+  const searchEmpty = await searchCompanies('NoMatch', {
+    apiBaseUrl: 'https://api.example.com',
+    hasSupabaseConfig: () => false,
+    fetchImpl: (async () =>
+      new Response(JSON.stringify({ data: [] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })) as typeof fetch,
+  });
+  assert.deepEqual(searchEmpty, { ok: true, companies: [] });
+
+  const searchErr = await searchCompanies('Lanka', {
+    apiBaseUrl: 'https://api.example.com',
+    hasSupabaseConfig: () => false,
+    fetchImpl: (async () => new Response('Server error', { status: 500 })) as typeof fetch,
+  });
+  assert.equal(searchErr.ok, false);
+  assert.ok(searchErr.error);
+
+  const abortedController = new AbortController();
+  abortedController.abort();
+  const searchAborted = await searchCompanies('Stale', {
+    apiBaseUrl: 'https://api.example.com',
+    hasSupabaseConfig: () => false,
+    signal: abortedController.signal,
+    fetchImpl: (async () => {
+      throw Object.assign(new Error('Aborted'), { name: 'AbortError' });
+    }) as typeof fetch,
+  });
+  assert.equal(searchAborted.ok, false);
+  assert.equal(searchAborted.error, 'ABORTED');
+
+  // Defensively filters out branches belonging to any other company ID
+  const branchRes = await fetchCompanyBranches('c1', {
+    apiBaseUrl: 'https://api.example.com',
+    hasSupabaseConfig: () => false,
+    fetchImpl: (async () =>
+      new Response(
+        JSON.stringify({
+          branches: [
+            { id: 'b1', company_id: 'c1', name: 'Colombo Main', address: 'No. 12, Galle Road' },
+            { id: 'b2', company_id: 'c2', name: 'Wrong Company Branch', address: 'Should be filtered' },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      )) as typeof fetch,
+  });
+  assert.equal(branchRes.ok, true);
+  assert.equal(branchRes.branches.length, 1);
+  assert.equal(branchRes.branches[0].id, 'b1');
 });

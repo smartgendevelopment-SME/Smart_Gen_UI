@@ -7,11 +7,12 @@ export const SENSITIVE_REGISTRATION_URL_PARAMS = [
   'token',
 ] as const;
 
-export type RegistrationStepNumber = 1 | 2 | 3;
+export type RegistrationStepNumber = 1 | 2 | 3 | 4;
 
 export function parseWizardStepParam(rawStep: string | null): RegistrationStepNumber {
   if (rawStep === '2') return 2;
   if (rawStep === '3') return 3;
+  if (rawStep === '4') return 4;
   return 1;
 }
 
@@ -19,29 +20,42 @@ export function parseWizardStepParam(rawStep: string | null): RegistrationStepNu
  * Extracts invite/code/token query parameters once and returns a sanitized
  * query string with all sensitive parameters removed so they never remain
  * in browser history, logs, or referrers.
+ *
+ * Separates `invite`/`inviteCode` (Admin role invitation) from `code`/`token`
+ * (email verification link-return code) so they are never mixed up.
  */
 export function extractAndStripSensitiveParams(rawSearch: string): {
   extractedCode: string;
+  extractedInviteCode: string;
+  extractedVerifyCode: string;
   hasSensitiveParams: boolean;
   sanitizedQuery: string;
 } {
   const params = new URLSearchParams(rawSearch);
-  let extractedCode = '';
+  let extractedInviteCode = '';
+  let extractedVerifyCode = '';
   let hasSensitiveParams = false;
 
   for (const key of SENSITIVE_REGISTRATION_URL_PARAMS) {
     const val = params.get(key);
     if (val !== null) {
       hasSensitiveParams = true;
-      if (!extractedCode && val.trim()) {
-        extractedCode = val.trim();
+      const trimmed = val.trim();
+      if (trimmed) {
+        if (key === 'invite' || key === 'inviteCode') {
+          if (!extractedInviteCode) extractedInviteCode = trimmed;
+        } else if (!extractedVerifyCode) {
+          extractedVerifyCode = trimmed;
+        }
       }
       params.delete(key);
     }
   }
 
   return {
-    extractedCode,
+    extractedCode: extractedInviteCode || extractedVerifyCode,
+    extractedInviteCode,
+    extractedVerifyCode,
     hasSensitiveParams,
     sanitizedQuery: params.toString(),
   };
@@ -65,20 +79,29 @@ export function buildStepQuery(
  * - Step 2 requires a valid Step 1 role (and invite code when Admin is chosen).
  * - Step 3 stays on Step 3 even without `user_id` so StepVerify can render a
  *   friendly session-recovery UI instead of failing silently.
+ * - Step 4 strictly requires `emailVerified === true`; unverified users are
+ *   redirected back to Step 3 (or Step 1 if no role is chosen yet).
  */
 export function resolveWizardStep(input: {
   requestedStep: RegistrationStepNumber;
   role: RegisterRoleId | null;
   inviteCode: string;
+  emailVerified?: boolean;
 }): RegistrationStepNumber {
   if (input.requestedStep === 1) return 1;
 
+  const roleValid = validateRoleStep({
+    role: input.role,
+    inviteCode: input.inviteCode,
+  }).success;
+
   if (input.requestedStep === 2) {
-    const roleValid = validateRoleStep({
-      role: input.role,
-      inviteCode: input.inviteCode,
-    }).success;
     return roleValid ? 2 : 1;
+  }
+
+  if (input.requestedStep === 4) {
+    if (!roleValid) return 1;
+    return input.emailVerified ? 4 : 3;
   }
 
   return 3;

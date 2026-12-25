@@ -8,12 +8,14 @@ import {
   extractAndStripSensitiveParams,
   parseWizardStepParam,
   resolveWizardStep,
+  type RegistrationStepNumber,
 } from '@/lib/auth/registerWizardState';
 import { clearRegisterDraft, useRegisterStore } from '@/store/registration/registerStore';
 import { RegisterLayout } from './register-layout';
 import { StepRole } from './step-role';
 import { StepAccount } from './step-account';
 import { StepVerify } from './step-verify';
+import { FindYourTeamSidebarFooter, StepBranch } from './step-branch';
 
 export function SmartGenSignupWizard() {
   const router = useRouter();
@@ -22,30 +24,35 @@ export function SmartGenSignupWizard() {
 
   const role = useRegisterStore((s) => s.role);
   const inviteCode = useRegisterStore((s) => s.inviteCode);
+  const emailVerified = useRegisterStore((s) => s.emailVerified);
   const syncInviteFromUrl = useRegisterStore((s) => s.syncInviteFromUrl);
+  const setPendingVerifyCode = useRegisterStore((s) => s.setPendingVerifyCode);
 
   const rawSearch = searchParams.toString();
   const requestedStep = parseWizardStepParam(searchParams.get('step'));
 
   // Extract invite/code/token once from URL and immediately strip them from browser URL
   useEffect(() => {
-    const { extractedCode, hasSensitiveParams } = extractAndStripSensitiveParams(rawSearch);
-    if (extractedCode) {
-      syncInviteFromUrl(extractedCode);
+    const { extractedInviteCode, extractedVerifyCode, hasSensitiveParams } =
+      extractAndStripSensitiveParams(rawSearch);
+    if (extractedInviteCode) {
+      syncInviteFromUrl(extractedInviteCode);
+    }
+    if (extractedVerifyCode) {
+      setPendingVerifyCode(extractedVerifyCode);
     }
     if (hasSensitiveParams) {
       const cleanedQuery = buildStepQuery(rawSearch, requestedStep);
       router.replace(`/signup?${cleanedQuery}`);
     }
-  }, [rawSearch, requestedStep, router, syncInviteFromUrl]);
-
-  const effectiveInviteCode = inviteCode;
+  }, [rawSearch, requestedStep, router, setPendingVerifyCode, syncInviteFromUrl]);
 
   const activeStep = mounted
     ? resolveWizardStep({
         requestedStep,
         role,
-        inviteCode: effectiveInviteCode,
+        inviteCode,
+        emailVerified,
       })
     : 1;
 
@@ -57,7 +64,7 @@ export function SmartGenSignupWizard() {
     }
   }, [mounted, activeStep, requestedStep, rawSearch, router]);
 
-  const goToStep = (targetStep: 1 | 2 | 3) => {
+  const goToStep = (targetStep: RegistrationStepNumber) => {
     const nextQuery = buildStepQuery(rawSearch, targetStep);
     router.push(`/signup?${nextQuery}`);
   };
@@ -68,8 +75,10 @@ export function SmartGenSignupWizard() {
       router.push('/login');
     } else if (activeStep === 2) {
       goToStep(1);
-    } else {
+    } else if (activeStep === 3) {
       goToStep(2);
+    } else {
+      goToStep(3);
     }
   };
 
@@ -82,6 +91,7 @@ export function SmartGenSignupWizard() {
       currentStep={activeStep}
       onBack={handleBack}
       onSignInNavigate={handleExitToSignIn}
+      sidebarFooter={activeStep === 4 ? <FindYourTeamSidebarFooter /> : undefined}
     >
       {activeStep === 1 && (
         <StepRole
@@ -100,6 +110,13 @@ export function SmartGenSignupWizard() {
         <StepVerify
           onBackToAccount={() => goToStep(2)}
           onGoToRole={() => goToStep(1)}
+          onVerified={() => goToStep(4)}
+        />
+      )}
+      {activeStep === 4 && (
+        <StepBranch
+          onChangeRole={() => goToStep(1)}
+          onExitToSignIn={handleExitToSignIn}
         />
       )}
     </RegisterLayout>

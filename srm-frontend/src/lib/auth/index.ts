@@ -60,6 +60,18 @@ export {
 } from './registerWizardState';
 export type { RegistrationStepNumber } from './registerWizardState';
 export {
+  getCompanyInitials,
+  searchCompanies,
+  fetchCompanyBranches,
+} from './registerCompanyService';
+export type {
+  CompanySummary,
+  BranchSummary,
+  CompanySearchResult,
+  BranchListResult,
+  RegisterCompanyServiceDeps,
+} from './registerCompanyService';
+export {
   RESEND_COOLDOWN_SECONDS,
   RESET_LINK_EXPIRY_MINUTES,
   PASSWORD_RECOVERY_STORAGE_KEY,

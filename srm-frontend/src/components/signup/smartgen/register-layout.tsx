@@ -22,6 +22,7 @@ interface RegisterLayoutProps {
   onBack: () => void;
   onSignInNavigate?: () => void;
   backLabel?: string;
+  sidebarFooter?: React.ReactNode;
   children: React.ReactNode;
 }
 
@@ -30,6 +31,7 @@ export function RegisterLayout({
   onBack,
   onSignInNavigate,
   backLabel = 'Back',
+  sidebarFooter,
   children,
 }: RegisterLayoutProps) {
   const { t } = useTranslation();
@@ -61,19 +63,21 @@ export function RegisterLayout({
           className="pointer-events-none absolute -bottom-32 left-10 h-[340px] w-[340px] rounded-full bg-[#02A9B7] opacity-15"
         />
 
-        {/* Bottom-left SmartGen orange sunburst rays */}
-        <svg
-          aria-hidden="true"
-          viewBox="0 0 120 120"
-          className="pointer-events-none absolute bottom-0 left-0 h-28 w-28"
-          fill="none"
-        >
-          <path d="M0 120 L14 48 L28 54 Z" fill="#F49423" />
-          <path d="M0 120 L40 58 L52 68 Z" fill="#F49423" />
-          <path d="M0 120 L66 76 L76 88 Z" fill="#F49423" />
-          <path d="M0 120 L84 98 L90 110 Z" fill="#F49423" />
-          <path d="M0 120 L92 114 L96 120 Z" fill="#F49423" />
-        </svg>
+        {/* Bottom-left SmartGen orange sunburst rays (when no custom sidebarFooter is provided) */}
+        {!sidebarFooter && (
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 120 120"
+            className="pointer-events-none absolute bottom-0 left-0 h-28 w-28"
+            fill="none"
+          >
+            <path d="M0 120 L14 48 L28 54 Z" fill="#F49423" />
+            <path d="M0 120 L40 58 L52 68 Z" fill="#F49423" />
+            <path d="M0 120 L66 76 L76 88 Z" fill="#F49423" />
+            <path d="M0 120 L84 98 L90 110 Z" fill="#F49423" />
+            <path d="M0 120 L92 114 L96 120 Z" fill="#F49423" />
+          </svg>
+        )}
 
         <div className="relative z-10 max-w-[380px]">
           <h2 className="text-[30px] font-bold leading-[38px] tracking-[-0.01em] text-[#FCFDFE]">
@@ -149,6 +153,8 @@ export function RegisterLayout({
               );
             })}
           </ol>
+
+          {sidebarFooter && <div className="mt-10">{sidebarFooter}</div>}
         </div>
       </aside>
 
