@@ -4,7 +4,7 @@ import React from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowLeft, CheckCircle2, Clock, Mail, ShieldCheck } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Clock, Mail, RefreshCw, ShieldCheck } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { LanguageSwitcher } from '@/components/common/language-switcher';
 import { useIsMounted } from '@/hooks/useIsMounted';
@@ -72,7 +72,7 @@ export default function PendingApprovalPage() {
           className="mb-6 inline-flex items-center justify-center rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#02A9B7] focus-visible:ring-offset-2"
         >
           <Image
-            src="/smartgen-logo.png"
+            src="/SmartGen Teal Techburst Logo.png"
             alt="SmartGen"
             width={263}
             height={88}
@@ -154,8 +154,17 @@ export default function PendingApprovalPage() {
           <div className="mt-6 flex flex-col gap-3">
             <button
               type="button"
-              onClick={handleBackToSignIn}
+              onClick={() => router.push('/approved')}
               className="flex h-[48px] w-full items-center justify-center gap-2 rounded-[14px] bg-[#038593] px-4 text-[15px] font-semibold text-[#FCFDFE] shadow-[0_6px_16px_rgba(3,133,147,0.2)] hover:bg-[#02717D] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#02A9B7] focus-visible:ring-offset-2 transition-all"
+            >
+              <RefreshCw className="h-4 w-4" aria-hidden="true" />
+              <span>Refresh status</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleBackToSignIn}
+              className="flex h-[48px] w-full items-center justify-center gap-2 rounded-[14px] border border-[#038593] bg-white px-4 text-[15px] font-semibold text-[#038593] hover:bg-[#E8F6F7] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#02A9B7] focus-visible:ring-offset-2 transition-all"
             >
               <ArrowLeft className="h-4 w-4" aria-hidden="true" />
               <span>{backLabel}</span>

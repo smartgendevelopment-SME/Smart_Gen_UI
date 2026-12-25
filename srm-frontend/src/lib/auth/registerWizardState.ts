@@ -7,11 +7,15 @@ export const SENSITIVE_REGISTRATION_URL_PARAMS = [
   'token',
 ] as const;
 
-export type RegistrationStepNumber = 1 | 2 | 3;
+export type RegistrationStepNumber = 1 | 2 | 3 | 4 | 5 | 6 | 7;
 
 export function parseWizardStepParam(rawStep: string | null): RegistrationStepNumber {
   if (rawStep === '2') return 2;
   if (rawStep === '3') return 3;
+  if (rawStep === '4') return 4;
+  if (rawStep === '5') return 5;
+  if (rawStep === '6') return 6;
+  if (rawStep === '7') return 7;
   return 1;
 }
 
@@ -81,5 +85,5 @@ export function resolveWizardStep(input: {
     return roleValid ? 2 : 1;
   }
 
-  return 3;
+  return input.requestedStep;
 }

@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { getSupabaseBrowserClient, isSupabaseConfigured } from '@/lib/supabase/client';
 import { formatE164Phone, type RegisterRoleId } from '@/lib/auth/registerSchema';
+import { DEMO_AUTH_ENABLED } from '@/lib/auth/signInService';
 
 export interface CreateAccountInput {
   role: RegisterRoleId;
@@ -145,6 +146,22 @@ export async function createAccount(
       outcome: 'ERROR',
       code: 'INVITE_REQUIRED',
       message: 'Admin accounts need an invitation',
+    };
+  }
+
+  // Demo mode: allow full signup wizard flow without backend / Supabase
+  if (
+    DEMO_AUTH_ENABLED &&
+    !deps.getSupabaseClient &&
+    !deps.hasSupabaseConfig &&
+    deps.apiBaseUrl === undefined
+  ) {
+    return {
+      outcome: 'CREATED',
+      email,
+      userId: 'demo-reg-user-001',
+      requiresEmailVerification: true,
+      resendCooldownSeconds: 45,
     };
   }
 
@@ -403,6 +420,20 @@ export async function resendVerificationEmail(
     return { ok: false, code: 'ERROR', cooldownSeconds: null, message: 'Missing email address.' };
   }
 
+  // Demo mode: simulate resend verification email without backend
+  if (
+    DEMO_AUTH_ENABLED &&
+    !deps.getSupabaseClient &&
+    !deps.hasSupabaseConfig &&
+    deps.apiBaseUrl === undefined
+  ) {
+    return {
+      ok: true,
+      cooldownSeconds: 45,
+      message: 'Verification email sent (demo mode).',
+    };
+  }
+
   const hasSupabase = deps.hasSupabaseConfig ?? isSupabaseConfigured;
   const getClient = deps.getSupabaseClient ?? (() => getSupabaseBrowserClient('session'));
   const fetchImpl = deps.fetchImpl ?? fetch;
@@ -515,6 +546,21 @@ export async function verifyEmailCode(
 ): Promise<VerifyEmailCodeResult> {
   const email = input.email.trim().toLowerCase();
   const code = input.code.trim();
+
+  // Demo mode: accept verification code without backend
+  if (
+    DEMO_AUTH_ENABLED &&
+    !deps.getSupabaseClient &&
+    !deps.hasSupabaseConfig &&
+    deps.apiBaseUrl === undefined
+  ) {
+    return {
+      ok: true,
+      registrationToken: 'demo-registration-token',
+      message: 'Email verified (demo mode).',
+    };
+  }
+
   const fetchImpl = deps.fetchImpl ?? fetch;
   const apiBaseUrl = getApiBaseUrl(deps.apiBaseUrl);
 
