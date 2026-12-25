@@ -16,6 +16,33 @@ export const PENDING_APPROVAL_KEY = 'smartgen_pending_approval';
 export const SELECTED_BRANCH_KEY = 'selected_branch';
 export const AUTH_TOKEN_KEY = 'auth_token';
 
+/**
+ * Temporary frontend-only demo authentication toggle.
+ * Set to `false` when re-enabling official Supabase / REST backend authentication.
+ */
+export const DEMO_AUTH_ENABLED = true;
+export const DEMO_ACCESS_TOKEN = 'demo-smartgen-token';
+export const DEMO_CREDENTIALS = {
+  email: 'admin@smartgen.lk',
+  password: 'SmartGen@123',
+} as const;
+
+export const DEMO_USER: User = {
+  id: 'demo-admin-001',
+  email: DEMO_CREDENTIALS.email,
+  fullName: 'Nimal Perera',
+  role: 'ADMIN',
+  department: 'all',
+  branchId: 'main',
+  branchCode: 'main',
+  branchName: 'All branches',
+  tenantId: 'demo-tenant',
+  shopId: 'demo-shop',
+  shopCode: 'SG-MAIN',
+  shopName: 'SmartGen HQ',
+  approvalStatus: 'APPROVED',
+};
+
 export interface SignInCredentials {
   email: string;
   password: string;
@@ -409,6 +436,36 @@ export async function authenticateUser(
   const setAuthSession = deps.storage?.setAuthSession ?? defaultSetAuthSession;
   const setPendingApproval = deps.storage?.setPendingApproval ?? defaultSetPendingApproval;
   const clearSession = deps.storage?.clearAuthSession ?? clearAuthCookiesAndStorage;
+
+  // Demo mode: bypass official backend/Supabase auth and sign in with demo credentials
+  if (DEMO_AUTH_ENABLED && !deps.getSupabaseClient && deps.apiBaseUrl === undefined) {
+    if (
+      email === DEMO_CREDENTIALS.email.toLowerCase() &&
+      password === DEMO_CREDENTIALS.password
+    ) {
+      setAuthSession({
+        accessToken: DEMO_ACCESS_TOKEN,
+        user: DEMO_USER,
+        rememberMe,
+        email: DEMO_USER.email || DEMO_CREDENTIALS.email,
+        branch: 'main',
+        dept: '',
+      });
+      return {
+        outcome: 'SUCCESS',
+        redirectTo: '/admin/dashboard?branch=main',
+        user: DEMO_USER,
+        accessToken: DEMO_ACCESS_TOKEN,
+      };
+    }
+
+    return {
+      outcome: 'ERROR',
+      code: 'INVALID_CREDENTIALS',
+      message: `Invalid credentials. Use demo account: ${DEMO_CREDENTIALS.email} / ${DEMO_CREDENTIALS.password}`,
+      clearPassword: true,
+    };
+  }
 
   if (hasSupabase()) {
     const supabase = getClient(rememberMe ? 'local' : 'session');

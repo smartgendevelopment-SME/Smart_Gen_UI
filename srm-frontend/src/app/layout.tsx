@@ -13,12 +13,12 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "All Fix - Complete Service & Repair Hub",
-  description: "All Fix is a complete service and repair management platform for modern repair shops.",
+  title: "SmartGen - Smart. Connected. Reliable.",
+  description: "SmartGen is a complete service, repair, inventory, and sales management platform for modern multi-branch repair shops.",
   icons: {
-    icon: "/main_allfix_logo.jpeg",
-    shortcut: "/main_allfix_logo.jpeg",
-    apple: "/main_allfix_logo.jpeg",
+    icon: "/SmartGen Teal Techburst Logo.png",
+    shortcut: "/SmartGen Teal Techburst Logo.png",
+    apple: "/SmartGen Teal Techburst Logo.png",
   },
 };
 
