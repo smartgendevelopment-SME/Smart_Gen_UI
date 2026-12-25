@@ -689,21 +689,32 @@ export const OverviewDashboard: React.FC = () => {
                   </div>
                 )}
 
-                <button
-                  type="button"
-                  onClick={() => setShowDataTable((prev) => !prev)}
-                  className="mt-4 inline-flex w-fit items-center gap-1.5 text-[12.5px] font-semibold text-[#038593] hover:underline"
-                >
-                  <Table2 className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>{showDataTable ? 'View chart' : 'View data table'}</span>
-                </button>
+                <div className="mt-4 flex items-center justify-between gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setShowDataTable((prev) => !prev)}
+                    className="inline-flex w-fit items-center gap-1.5 text-[12.5px] font-semibold text-[#038593] hover:underline"
+                  >
+                    <Table2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>{showDataTable ? 'View chart' : 'View data table'}</span>
+                  </button>
+
+                  <Link
+                    href="/admin/reports"
+                    className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-[#038593] hover:underline"
+                  >
+                    <span>View all</span>
+                    <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                  </Link>
+                </div>
               </section>
 
               {/* Branch comparison card */}
               <section
                 aria-labelledby="branch-comparison-heading"
-                className="flex flex-col rounded-[20px] border border-[#E4ECEE] bg-white p-5 shadow-[0_2px_10px_rgba(3,133,147,0.03)] lg:col-span-4 sm:p-6"
+                className="flex flex-col justify-between rounded-[20px] border border-[#E4ECEE] bg-white p-5 shadow-[0_2px_10px_rgba(3,133,147,0.03)] lg:col-span-4 sm:p-6"
               >
+                <div>
                 <h3
                   id="branch-comparison-heading"
                   className="text-[14.5px] font-bold text-[#1F2937]"
@@ -749,6 +760,16 @@ export const OverviewDashboard: React.FC = () => {
                     );
                   })}
                 </ul>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setBranchModalOpen(true)}
+                  className="mt-4 inline-flex w-fit items-center gap-1.5 text-[12.5px] font-semibold text-[#038593] hover:underline"
+                >
+                  <span>View all</span>
+                  <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
               </section>
             </div>
 
