@@ -7,7 +7,12 @@ import { setCredentials, logout } from '@/store/slices/authSlice';
 import { RootState } from '@/store/store';
 import { getSupabaseBrowserClient, isSupabaseConfigured } from '@/lib/supabase/client';
 import { normalizeApprovalState, normalizeRole } from '@/lib/auth/roleRedirect';
-import { clearAuthCookiesAndStorage } from '@/lib/auth/signInService';
+import {
+  DEMO_ACCESS_TOKEN,
+  DEMO_AUTH_ENABLED,
+  DEMO_USER,
+  clearAuthCookiesAndStorage,
+} from '@/lib/auth/signInService';
 
 export function AuthLoader({ children }: { children: React.ReactNode }) {
   const dispatch = useDispatch();
@@ -16,13 +21,25 @@ export function AuthLoader({ children }: { children: React.ReactNode }) {
   const hasApiUrl = Boolean(process.env.NEXT_PUBLIC_API_URL?.trim());
   const hasSupabase = isSupabaseConfigured();
 
-  // Only query backend /v1/auth/me when backend API URL is configured
+  // Only query backend /v1/auth/me when backend API URL is configured and not in demo mode
+  const isDemoSession = DEMO_AUTH_ENABLED && token === DEMO_ACCESS_TOKEN;
   const { data: meData, error, isSuccess, isError } = useGetMeQuery(undefined, {
-    skip: !hasApiUrl || !token || Boolean(user),
+    skip: !hasApiUrl || !token || Boolean(user) || isDemoSession,
   });
 
   useEffect(() => {
-    if (!hasSupabase || user) return;
+    if (DEMO_AUTH_ENABLED && token === DEMO_ACCESS_TOKEN && !user) {
+      dispatch(
+        setCredentials({
+          user: DEMO_USER,
+          accessToken: DEMO_ACCESS_TOKEN,
+        }),
+      );
+    }
+  }, [token, user, dispatch]);
+
+  useEffect(() => {
+    if (DEMO_AUTH_ENABLED || !hasSupabase || user) return;
 
     let cancelled = false;
     const restoreSupabaseSession = async () => {
