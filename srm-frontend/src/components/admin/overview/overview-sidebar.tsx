@@ -41,6 +41,7 @@ interface OverviewSidebarProps {
   onToggleCollapse: () => void;
   mobileOpen: boolean;
   onCloseMobile: () => void;
+  activeNavId?: string;
 }
 
 export const OverviewSidebar: React.FC<OverviewSidebarProps> = ({
@@ -48,6 +49,7 @@ export const OverviewSidebar: React.FC<OverviewSidebarProps> = ({
   onToggleCollapse,
   mobileOpen,
   onCloseMobile,
+  activeNavId = 'dashboard',
 }) => {
   return (
     <>
@@ -86,20 +88,21 @@ export const OverviewSidebar: React.FC<OverviewSidebarProps> = ({
         <nav className="flex-1 space-y-1 overflow-y-auto px-3 pt-1">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
+            const isActive = item.id === activeNavId;
             return (
               <Link
                 key={item.id}
                 href={item.href}
                 title={collapsed ? item.label : undefined}
                 className={`flex items-center gap-3 rounded-[10px] px-3 py-2.5 text-[13.5px] transition-colors ${
-                  item.active
+                  isActive
                     ? 'bg-[#E6F6F7] font-semibold text-[#038593]'
                     : 'font-medium text-[#4B5563] hover:bg-[#F3F8F8] hover:text-[#038593]'
                 } ${collapsed ? 'justify-center px-0' : ''}`}
               >
                 <Icon
                   className={`h-[17px] w-[17px] shrink-0 ${
-                    item.active ? 'text-[#038593]' : 'text-[#4B5563]'
+                    isActive ? 'text-[#038593]' : 'text-[#4B5563]'
                   }`}
                   strokeWidth={1.9}
                   aria-hidden="true"
@@ -172,13 +175,14 @@ export const OverviewSidebar: React.FC<OverviewSidebarProps> = ({
         <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-4">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
+            const isActive = item.id === activeNavId;
             return (
               <Link
                 key={item.id}
                 href={item.href}
                 onClick={onCloseMobile}
                 className={`flex items-center gap-3 rounded-[10px] px-3 py-2.5 text-[14px] transition-colors ${
-                  item.active
+                  isActive
                     ? 'bg-[#E6F6F7] font-semibold text-[#038593]'
                     : 'font-medium text-[#4B5563] hover:bg-[#F3F8F8] hover:text-[#038593]'
                 }`}
