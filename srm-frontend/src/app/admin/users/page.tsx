@@ -1,7 +1,7 @@
-"use client"
+'use client';
 
-import TeamManagementPage from "@/components/admin/users/users-page"
+import { UsersRolesDashboard } from '@/components/admin/users/users-roles-dashboard';
 
-export default function Page() {
-   return <TeamManagementPage />
+export default function UsersPage() {
+  return <UsersRolesDashboard />;
 }
