@@ -20,6 +20,8 @@ import { GlobalSearchModal } from './modals/global-search-modal';
 import { AccountSheet } from './modals/account-sheet';
 
 interface OverviewHeaderProps {
+  title?: string;
+  showDateRange?: boolean;
   selectedBranch: string;
   onBranchChange: (branch: string) => void;
   selectedDepartment: string;
@@ -34,6 +36,8 @@ interface OverviewHeaderProps {
 }
 
 export const OverviewHeader: React.FC<OverviewHeaderProps> = ({
+  title = 'Overview',
+  showDateRange = true,
   selectedBranch,
   onBranchChange,
   selectedDepartment,
@@ -95,7 +99,7 @@ export const OverviewHeader: React.FC<OverviewHeaderProps> = ({
           {/* Left: Title + Desktop Filter Pills */}
           <div className="flex min-w-0 items-center gap-3 sm:gap-4">
             <h1 className="text-[22px] font-bold tracking-[-0.02em] text-[#038593] sm:text-[24px]">
-              Overview
+              {title}
             </h1>
 
             <div className="hidden items-center gap-2 lg:flex">
@@ -309,27 +313,29 @@ export const OverviewHeader: React.FC<OverviewHeaderProps> = ({
         </div>
 
         {/* Desktop Date Range Pills Row */}
-        <div className="mt-4 hidden items-center justify-end lg:flex">
-          <div className="inline-flex items-center gap-1 rounded-[10px] border border-[#E6ECEE] bg-white p-1 shadow-[0_1px_2px_rgba(3,133,147,0.03)]">
-            {DATE_RANGE_OPTIONS.map((opt) => {
-              const isActive = dateRange === opt.key;
-              return (
-                <button
-                  key={opt.key}
-                  type="button"
-                  onClick={() => onDateRangeChange(opt.key)}
-                  className={`rounded-[7px] px-3.5 py-1.5 text-[12px] font-semibold transition-colors ${
-                    isActive
-                      ? 'bg-[#038593] text-white shadow-sm'
-                      : 'text-[#4B5563] hover:bg-[#F3F8F8] hover:text-[#038593]'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              );
-            })}
+        {showDateRange && (
+          <div className="mt-4 hidden items-center justify-end lg:flex">
+            <div className="inline-flex items-center gap-1 rounded-[10px] border border-[#E6ECEE] bg-white p-1 shadow-[0_1px_2px_rgba(3,133,147,0.03)]">
+              {DATE_RANGE_OPTIONS.map((opt) => {
+                const isActive = dateRange === opt.key;
+                return (
+                  <button
+                    key={opt.key}
+                    type="button"
+                    onClick={() => onDateRangeChange(opt.key)}
+                    className={`rounded-[7px] px-3.5 py-1.5 text-[12px] font-semibold transition-colors ${
+                      isActive
+                        ? 'bg-[#038593] text-white shadow-sm'
+                        : 'text-[#4B5563] hover:bg-[#F3F8F8] hover:text-[#038593]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
-        </div>
+        )}
       </header>
 
       {/* Global Search Modal */}
