@@ -32,7 +32,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'inventory', label: 'Inventory', href: '/admin/inventory', icon: Package },
   { id: 'reports', label: 'Reports', href: '/admin/reports', icon: BarChart3 },
   { id: 'users', label: 'Users and roles', href: '/admin/users', icon: Users },
-  { id: 'audit', label: 'Audit log', href: '/admin/settings', icon: History },
+  { id: 'audit', label: 'Audit log', href: '/admin/audit-log', icon: History },
   { id: 'settings', label: 'Settings', href: '/admin/settings', icon: Settings },
 ];
 
