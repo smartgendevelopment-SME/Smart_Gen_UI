@@ -21,10 +21,19 @@ import {
 import { clearRegisterDraft } from '@/store/registration/registerStore';
 import { ONBOARDING_BRANCHES } from './step-branch';
 
+export interface ApproverOption {
+  id: string;
+  fullName: string;
+  email: string;
+  role: string;
+  branchName: string;
+}
+
 export interface StepDetailsData {
   jobTitle: string;
   employeeId: string;
   preferredLanguage: 'en' | 'si' | 'ta';
+  managerId?: string;
   managerName: string;
   noteToAdmin: string;
   handlePos: boolean;
@@ -32,6 +41,7 @@ export interface StepDetailsData {
 
 interface StepDetailsProps {
   role: string | null;
+  companyId?: string;
   companyName: string;
   primaryBranchId: string;
   value: StepDetailsData;
@@ -129,8 +139,23 @@ const ROLE_META: Record<
   },
 };
 
+const DEFAULT_JOB_TITLES: Record<string, string> = {
+  TECHNICIAN: 'Repair Technician',
+  FRONT_DESK: 'Front Desk Officer',
+  STAFF: 'Inventory Specialist',
+  ADMIN: 'System Administrator',
+  MANAGER: 'Branch Manager',
+  CUSTOMER: 'Customer',
+};
+
+function generateEmployeeId(): string {
+  const num = Math.floor(1000 + Math.random() * 9000);
+  return `EMP-${num}`;
+}
+
 export function StepDetails({
   role,
+  companyId,
   companyName,
   primaryBranchId,
   value,
@@ -143,6 +168,57 @@ export function StepDetails({
   const RoleIcon = roleMeta.icon;
   const branchName =
     ONBOARDING_BRANCHES.find((b) => b.id === primaryBranchId)?.name ?? 'Colombo Main';
+
+  const [approverOpen, setApproverOpen] = React.useState(false);
+  const [approvers, setApprovers] = React.useState<ApproverOption[]>([]);
+  const [loadingApprovers, setLoadingApprovers] = React.useState(false);
+
+  // Fetch real approved Admins & Branch Managers from Smart_Gen_API
+  React.useEffect(() => {
+    const apiBase = (process.env.NEXT_PUBLIC_API_URL || '').trim().replace(/\/+$/, '');
+    if (!apiBase) return;
+
+    const params = new URLSearchParams();
+    if (companyId) params.set('company_id', companyId);
+    if (primaryBranchId) params.set('branch_id', primaryBranchId);
+
+    setLoadingApprovers(true);
+    fetch(`${apiBase}/v1/register/approvers?${params.toString()}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data?.success && Array.isArray(data.approvers)) {
+          setApprovers(data.approvers);
+        }
+      })
+      .catch(() => undefined)
+      .finally(() => setLoadingApprovers(false));
+  }, [companyId, primaryBranchId]);
+
+  const filteredApprovers = React.useMemo(() => {
+    const q = value.managerName.trim().toLowerCase();
+    if (!q) return approvers;
+    return approvers.filter(
+      (a) =>
+        a.fullName.toLowerCase().includes(q) ||
+        a.email.toLowerCase().includes(q) ||
+        a.role.toLowerCase().includes(q),
+    );
+  }, [approvers, value.managerName]);
+
+  // Auto-fill default Job title and auto-generate Employee ID once when entering Step 5
+  React.useEffect(() => {
+    const updates: Partial<StepDetailsData> = {};
+    if (!value.jobTitle.trim()) {
+      updates.jobTitle = DEFAULT_JOB_TITLES[role ?? 'FRONT_DESK'] ?? `${roleMeta.label} Officer`;
+    }
+    if (!value.employeeId.trim()) {
+      updates.employeeId = generateEmployeeId();
+    }
+    if (Object.keys(updates).length > 0) {
+      onChange({ ...value, ...updates });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [role]);
 
   return (
     <div className="mx-auto w-full max-w-[700px]">
@@ -277,8 +353,8 @@ export function StepDetails({
             </p>
           </div>
 
-          {/* Manager or approver */}
-          <div>
+          {/* Manager or approver (searchable dropdown from real DB accounts) */}
+          <div className="relative">
             <label
               htmlFor="manager-name"
               className="mb-1.5 block text-[12.5px] font-semibold text-[#4B5563]"
@@ -288,11 +364,72 @@ export function StepDetails({
             <input
               id="manager-name"
               type="text"
+              autoComplete="off"
               value={value.managerName}
-              onChange={(e) => onChange({ ...value, managerName: e.target.value })}
-              placeholder="Name or email"
+              onFocus={() => setApproverOpen(true)}
+              onBlur={() => setTimeout(() => setApproverOpen(false), 160)}
+              onChange={(e) =>
+                onChange({
+                  ...value,
+                  managerName: e.target.value,
+                  managerId: undefined,
+                })
+              }
+              placeholder="Search name or email"
               className="h-[46px] w-full rounded-[12px] border border-[#DCE6E8] bg-[#FCFDFE] px-3.5 text-[13.5px] text-[#1F2937] placeholder:text-[#9CA3AF] focus:border-[#038593] focus:outline-none focus:ring-2 focus:ring-[#02A9B7]/20"
             />
+
+            {approverOpen && (
+              <div className="absolute left-0 right-0 top-[76px] z-30 max-h-[220px] overflow-y-auto rounded-[12px] border border-[#D9E7E8] bg-white p-1.5 shadow-[0_12px_28px_rgba(3,133,147,0.14)]">
+                {loadingApprovers ? (
+                  <p className="px-3 py-2.5 text-[12px] text-[#6B7280]">Loading accounts...</p>
+                ) : filteredApprovers.length === 0 ? (
+                  <p className="px-3 py-2.5 text-[12px] text-[#6B7280]">
+                    No matching approvers found.
+                  </p>
+                ) : (
+                  <ul role="listbox" aria-label="Approvers">
+                    {filteredApprovers.map((person) => {
+                      const selected = value.managerId === person.id;
+                      return (
+                        <li key={person.id}>
+                          <button
+                            type="button"
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={() => {
+                              onChange({
+                                ...value,
+                                managerId: person.id,
+                                managerName: person.fullName,
+                              });
+                              setApproverOpen(false);
+                            }}
+                            className={`flex w-full items-center justify-between gap-2 rounded-[9px] px-3 py-2 text-left transition-colors ${
+                              selected
+                                ? 'bg-[#E6F6F7] text-[#038593]'
+                                : 'hover:bg-[#F3FAFA] text-[#1F2937]'
+                            }`}
+                          >
+                            <div className="min-w-0">
+                              <p className="truncate text-[13px] font-semibold text-[#038593]">
+                                {person.fullName}
+                              </p>
+                              <p className="truncate text-[11px] text-[#6B7280]">
+                                {person.email} · {person.branchName}
+                              </p>
+                            </div>
+                            <span className="shrink-0 rounded-full bg-[#EEF2F3] px-2 py-0.5 text-[10px] font-semibold text-[#4B5563]">
+                              {person.role}
+                            </span>
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
+            )}
+
             <p className="mt-1 text-[11px] text-[#6B7280]">
               Tell us who can confirm you work here.
             </p>
@@ -371,12 +508,26 @@ export function StepDetails({
                   <span>{item}</span>
                 </li>
               ))}
+              {value.handlePos && (
+                <li className="flex items-start gap-2.5 text-[12.5px] font-semibold text-[#038593]">
+                  <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#038593] text-white">
+                    <Check className="h-2.5 w-2.5" strokeWidth={3} />
+                  </span>
+                  <span>Counter sales (POS), held sales &amp; checkout</span>
+                </li>
+              )}
             </ul>
 
             <p className="mt-5 text-[12px] font-bold text-[#4B5563]">
               What stays hidden
             </p>
             <ul className="mt-2.5 space-y-2">
+              {!value.handlePos && role === 'FRONT_DESK' && (
+                <li className="flex items-start gap-2 text-[12px] text-[#656062]">
+                  <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#6B7280]" />
+                  <span>Counter sales (POS) screens</span>
+                </li>
+              )}
               {roleMeta.hidden.map((item) => (
                 <li key={item} className="flex items-start gap-2 text-[12px] text-[#656062]">
                   <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#6B7280]" />

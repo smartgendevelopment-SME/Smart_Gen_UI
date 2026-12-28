@@ -125,29 +125,46 @@ export function passwordRecoveryReducer(
   }
 }
 
-export function validateForgotPasswordEmail(email: string): string | undefined {
-  const result = forgotPasswordSchema.shape.email.safeParse(email);
-  if (result.success) return undefined;
-  return result.error.issues[0]?.message;
+export function isPhoneInput(raw: string): boolean {
+  const value = raw.trim();
+  if (!value || value.includes("@")) return false;
+  const digits = value.replace(/\D/g, "");
+  return digits.length >= 9 && digits.length <= 15 && /^[+\d\s\-()]+$/.test(value);
 }
 
-export function normalizeRecoveryEmail(email: string): string {
-  return email.trim().toLowerCase();
+export function validateForgotPasswordEmail(input: string): string | undefined {
+  const trimmed = input.trim();
+  if (!trimmed) return "Mobile number or email address is required";
+  if (isPhoneInput(trimmed)) return undefined;
+  const result = forgotPasswordSchema.shape.email.safeParse(trimmed);
+  if (result.success) return undefined;
+  return "Please enter a valid mobile number (e.g. 0771234567) or email address";
+}
+
+export function normalizeRecoveryEmail(input: string): string {
+  const trimmed = input.trim();
+  if (isPhoneInput(trimmed)) return trimmed.replace(/\s+/g, "");
+  return trimmed.toLowerCase();
 }
 
 /**
- * Masks an email address for display on the "Check your email" screen
- * (e.g. "alex.perera@smartgen.lk" -> "al***@smartgen.lk").
+ * Masks an email address or mobile number for display on the confirmation screen
+ * (e.g. "alex.perera@smartgen.lk" -> "al***@smartgen.lk", "0752570435" -> "+94 *** **0435").
  */
-export function maskEmail(rawEmail: string): string {
-  const email = rawEmail.trim();
-  const atIndex = email.indexOf("@");
-  if (atIndex <= 0 || atIndex === email.length - 1) {
-    return email;
+export function maskEmail(rawValue: string): string {
+  const value = rawValue.trim();
+  if (isPhoneInput(value)) {
+    const digits = value.replace(/\D/g, "");
+    const tail = digits.slice(-4);
+    return `+94 *** **${tail}`;
+  }
+  const atIndex = value.indexOf("@");
+  if (atIndex <= 0 || atIndex === value.length - 1) {
+    return value;
   }
 
-  const local = email.slice(0, atIndex);
-  const domain = email.slice(atIndex + 1);
+  const local = value.slice(0, atIndex);
+  const domain = value.slice(atIndex + 1);
 
   if (local.length <= 2) {
     return `${local[0]}***@${domain}`;
@@ -296,7 +313,7 @@ export function classifyPasswordResetError(
     };
   }
 
-  // Anti-enumeration: never tell the user whether an email exists in the system.
+  // Explicit account-not-found feedback requested for email/mobile lookup.
   if (
     numericStatus === 404 ||
     rawMessage.includes("not found") ||
@@ -306,10 +323,11 @@ export function classifyPasswordResetError(
     rawMessage.includes("unknown email")
   ) {
     return {
-      kind: "sent",
+      kind: "error",
       message:
-        "If an account exists for the email below, we've sent a link to reset your password.",
-      retryAfterSeconds: RESEND_COOLDOWN_SECONDS,
+        err.data?.message ||
+        "No account found with that email or mobile number.",
+      retryAfterSeconds: 0,
     };
   }
 

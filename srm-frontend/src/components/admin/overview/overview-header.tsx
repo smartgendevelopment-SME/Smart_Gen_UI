@@ -2,7 +2,9 @@
 
 import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { useDispatch } from 'react-redux';
+import { useDispatch, useSelector } from 'react-redux';
+import type { RootState } from '@/store/store';
+import { getRolePermissions } from '@/lib/auth/rbac';
 import {
   Bell,
   Building2,
@@ -50,6 +52,16 @@ export const OverviewHeader: React.FC<OverviewHeaderProps> = ({
 }) => {
   const router = useRouter();
   const dispatch = useDispatch();
+  const authUser = useSelector((state: RootState) => state.auth.user);
+  const [cookieRole, setCookieRole] = useState<string | undefined>(undefined);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const match = document.cookie.match(/(?:^|;\s*)user_role=([^;]+)/);
+    setCookieRole(match ? decodeURIComponent(match[1]) : undefined);
+  }, []);
+
+  const perms = getRolePermissions(authUser?.role || cookieRole || 'ADMIN');
 
   const [internalBranchOpen, setInternalBranchOpen] = useState(false);
   const [deptOpen, setDeptOpen] = useState(false);
@@ -103,7 +115,8 @@ export const OverviewHeader: React.FC<OverviewHeaderProps> = ({
             </h1>
 
             <div className="hidden items-center gap-2 lg:flex">
-              {/* Branch Trigger + Popover */}
+              {/* Branch Trigger + Popover (RBAC gated) */}
+              {perms.canSwitchBranch && (
               <div className="relative">
                 <button
                   type="button"
@@ -137,8 +150,10 @@ export const OverviewHeader: React.FC<OverviewHeaderProps> = ({
                   onApplyBranch={onBranchChange}
                 />
               </div>
+              )}
 
-              {/* Department Trigger + Popover */}
+              {/* Department Trigger + Popover (RBAC gated) */}
+              {perms.canSwitchDepartment && (
               <div className="relative">
                 <button
                   type="button"
@@ -171,6 +186,7 @@ export const OverviewHeader: React.FC<OverviewHeaderProps> = ({
                   onApplyDepartment={onDepartmentChange}
                 />
               </div>
+              )}
             </div>
           </div>
 
@@ -254,7 +270,7 @@ export const OverviewHeader: React.FC<OverviewHeaderProps> = ({
                     : 'border-[#DDE7E9] hover:border-[#02A9B7]'
                 }`}
               >
-                <span>AD</span>
+                <span>{perms.shortBadge}</span>
                 <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
 

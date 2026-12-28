@@ -130,18 +130,24 @@ export function AuthLoader({ children }: { children: React.ReactNode }) {
   }, [hasSupabase, user, dispatch]);
 
   useEffect(() => {
-    if (isSuccess && meData?.data && token) {
-      dispatch(
-        setCredentials({
-          user: meData.data,
-          accessToken: token,
-        }),
-      );
+    if (isSuccess && token) {
+      const resolvedUser = meData?.data ?? meData?.user ?? null;
+      if (resolvedUser && typeof resolvedUser === 'object') {
+        dispatch(
+          setCredentials({
+            user: resolvedUser,
+            accessToken: token,
+          }),
+        );
+      }
     }
   }, [isSuccess, meData, token, dispatch]);
 
   useEffect(() => {
-    if (isError && !hasSupabase) {
+    if (!isError || hasSupabase) return;
+    const status = (error as { status?: number | string } | undefined)?.status;
+    // Only clear the session on an explicit 401 from the backend (never on transient network/5xx errors)
+    if (status === 401) {
       clearAuthCookiesAndStorage();
       dispatch(logout());
     }

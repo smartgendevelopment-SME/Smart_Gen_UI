@@ -15,6 +15,7 @@ import {
   Monitor,
   MoreHorizontal,
   Plus,
+  RefreshCw,
   Search,
   Shield,
   Ticket,
@@ -26,14 +27,68 @@ import { OverviewSidebar } from '@/components/admin/overview/overview-sidebar';
 import { OverviewHeader } from '@/components/admin/overview/overview-header';
 import type { DateRangeKey } from '@/components/admin/overview/overview-data';
 import {
-  INITIAL_REQUESTS,
   INITIAL_USERS,
   INVITE_CODES,
   ROLE_PERMISSION_GROUPS,
   type AccessRequestItem,
   type TeamUserRow,
 } from './users-roles-data';
+import {
+  useApproveAdminRegistrationMutation,
+  useListAdminRegistrationsQuery,
+  useRejectAdminRegistrationMutation,
+  type BackendRegistrationRecord,
+} from '@/services/api/adminRegistrationsApiSlice';
 import { toast } from 'sonner';
+
+function mapBackendRequest(rec: BackendRegistrationRecord): AccessRequestItem {
+  const rawName =
+    rec.user?.full_name ??
+    rec.user?.fullName ??
+    rec.fullName ??
+    rec.full_name ??
+    rec.name ??
+    rec.user?.email ??
+    rec.email ??
+    'Applicant';
+  const initials =
+    rawName
+      .split(/\s+/)
+      .slice(0, 2)
+      .map((p) => p[0]?.toUpperCase() || '')
+      .join('') || 'AP';
+  const rawRole = String(
+    rec.role ?? rec.requestedRole ?? rec.requested_role ?? rec.user?.role ?? 'TECHNICIAN',
+  ).toUpperCase();
+  const formattedRole =
+    rawRole === 'FRONT_DESK'
+      ? 'Front desk'
+      : rawRole === 'ADMIN'
+        ? 'Admin'
+        : rawRole === 'MANAGER'
+          ? 'Manager'
+          : 'Technician';
+  const branch =
+    rec.branch?.name ?? rec.branchName ?? rec.branch_name ?? rec.shop?.name ?? 'Main branch';
+  const statusRaw = String(rec.status ?? 'PENDING').toUpperCase();
+  const created = rec.submitted_at ?? rec.submittedAt ?? rec.createdAt;
+  return {
+    id: rec.request_id ?? rec.id ?? '',
+    initials,
+    name: rawName,
+    role: formattedRole,
+    branch,
+    requestedAt: created
+      ? new Date(created).toLocaleString('en-GB', {
+          day: '2-digit',
+          month: 'short',
+          hour: '2-digit',
+          minute: '2-digit',
+        })
+      : 'Pending review',
+    status: statusRaw === 'NEEDS_INFO' ? 'Needs info' : 'Pending',
+  };
+}
 
 type UsersTab = 'users' | 'requests' | 'roles' | 'invites';
 
@@ -91,8 +146,37 @@ export const UsersRolesDashboard: React.FC = () => {
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState('All');
   const [statusFilter, setStatusFilter] = useState('All');
-  const [requests, setRequests] = useState<AccessRequestItem[]>(INITIAL_REQUESTS);
-  const [users, setUsers] = useState<TeamUserRow[]>(INITIAL_USERS);
+  const {
+    data: backendRegsRes,
+    isLoading: isRegsLoading,
+    isFetching: isRegsFetching,
+    isError: isRegsError,
+    error: regsError,
+    refetch: refetchRegistrations,
+  } = useListAdminRegistrationsQuery({ status: 'pending', page: 1, page_size: 20 });
+  const [approveRegistrationApi, { isLoading: isApproving }] =
+    useApproveAdminRegistrationMutation();
+  const [rejectRegistrationApi, { isLoading: isRejecting }] =
+    useRejectAdminRegistrationMutation();
+
+  const [users] = useState<TeamUserRow[]>(INITIAL_USERS);
+
+  const activeRequests = useMemo(() => {
+    const rawList =
+      backendRegsRes?.data ?? backendRegsRes?.items ?? backendRegsRes?.registrations;
+    if (!Array.isArray(rawList)) return [];
+    return rawList.map(mapBackendRequest);
+  }, [backendRegsRes]);
+
+  const regsErrorMessage = useMemo(() => {
+    if (!isRegsError || !regsError) return null;
+    const err = regsError as { status?: number | string; data?: { message?: string }; error?: string };
+    return (
+      err.data?.message ||
+      err.error ||
+      `Failed to load pending registration requests${err.status ? ` (${err.status})` : ''}.`
+    );
+  }, [isRegsError, regsError]);
 
   const filteredUsers = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -111,26 +195,29 @@ export const UsersRolesDashboard: React.FC = () => {
     });
   }, [users, search, roleFilter, statusFilter, selectedBranch]);
 
-  const handleApproveRequest = (req: AccessRequestItem) => {
-    setRequests((prev) => prev.filter((r) => r.id !== req.id));
-    setUsers((prev) => [
-      {
-        id: `u-${Date.now()}`,
-        initials: req.initials,
-        name: req.name,
-        email: `${req.name[0].toLowerCase()}***@smartgen.lk`,
-        role: (req.role === 'Front desk'
-          ? 'Front desk'
-          : req.role === 'Technician'
-            ? 'Technician'
-            : 'Staff') as TeamUserRow['role'],
-        branches: req.branch,
-        status: 'Active',
-        lastActive: 'Just now',
-      },
-      ...prev,
-    ]);
-    toast.success(`Approved ${req.name} as ${req.role}`);
+  const handleApproveRequest = async (req: AccessRequestItem) => {
+    try {
+      await approveRegistrationApi({ id: req.id }).unwrap();
+      toast.success(`Approved ${req.name} as ${req.role} in database`);
+      await refetchRegistrations();
+    } catch (err: unknown) {
+      const apiErr = err as { data?: { message?: string } };
+      toast.error(apiErr?.data?.message || `Failed to approve ${req.name}`);
+    }
+  };
+
+  const handleDeclineRequest = async (req: AccessRequestItem) => {
+    try {
+      await rejectRegistrationApi({
+        id: req.id,
+        reason: 'Declined by branch administrator.',
+      }).unwrap();
+      toast.info(`Declined ${req.name}'s request`);
+      await refetchRegistrations();
+    } catch (err: unknown) {
+      const apiErr = err as { data?: { message?: string } };
+      toast.error(apiErr?.data?.message || `Failed to decline ${req.name}`);
+    }
   };
 
   return (
@@ -222,7 +309,7 @@ export const UsersRolesDashboard: React.FC = () => {
                   </span>
                   <span className="text-[12.5px] font-medium text-[#4B5563]">Requests waiting</span>
                 </div>
-                <p className="mt-3 text-[26px] font-bold text-[#038593]">{requests.length}</p>
+                <p className="mt-3 text-[26px] font-bold text-[#038593]">{activeRequests.length}</p>
                 <span className="mt-1.5 inline-flex rounded-full bg-[#FDF1E0] px-2 py-0.5 text-[10.5px] font-semibold text-[#B45309]">
                   Needs your decision
                 </span>
@@ -243,7 +330,7 @@ export const UsersRolesDashboard: React.FC = () => {
             </div>
 
             {/* Needs Your Decision Card */}
-            {requests.length > 0 && (
+            {(isRegsLoading || isRegsError || activeRequests.length > 0) && (
               <section className="rounded-[20px] border border-[#E4ECEE] bg-white p-5 shadow-[0_2px_10px_rgba(3,133,147,0.03)] sm:p-6">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-3">
@@ -253,22 +340,44 @@ export const UsersRolesDashboard: React.FC = () => {
                     <div>
                       <h2 className="text-[14.5px] font-bold text-[#038593]">Needs your decision</h2>
                       <p className="text-[11.5px] text-[#6B7280]">
-                        {requests.length} {requests.length === 1 ? 'person is' : 'people are'} waiting for access
+                        {isRegsLoading
+                          ? 'Loading registration requests...'
+                          : isRegsError
+                            ? 'Could not load registration requests'
+                            : `${activeRequests.length} ${activeRequests.length === 1 ? 'person is' : 'people are'} waiting for access`}
                       </p>
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('requests')}
-                    className="hidden items-center gap-1 text-[12.5px] font-semibold text-[#038593] hover:underline sm:inline-flex"
-                  >
-                    <span>See all requests</span>
-                    <ArrowRight className="h-3.5 w-3.5" />
-                  </button>
+                  <div className="flex items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => refetchRegistrations()}
+                      disabled={isRegsFetching}
+                      className="inline-flex items-center gap-1 rounded-full border border-[#DDE7E9] bg-white px-3 py-1 text-[12px] font-semibold text-[#038593] hover:bg-[#F3FAFA] disabled:opacity-60"
+                    >
+                      <RefreshCw className={`h-3.5 w-3.5 ${isRegsFetching ? 'animate-spin' : ''}`} />
+                      <span>Refresh</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('requests')}
+                      className="hidden items-center gap-1 text-[12.5px] font-semibold text-[#038593] hover:underline sm:inline-flex"
+                    >
+                      <span>See all requests</span>
+                      <ArrowRight className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
                 </div>
 
+                {regsErrorMessage && (
+                  <div className="mt-4 rounded-[12px] border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 text-[12.5px] text-[#B91C1C]">
+                    {regsErrorMessage}
+                  </div>
+                )}
+
+                {!isRegsLoading && !isRegsError && activeRequests.length > 0 && (
                 <ul className="mt-4 divide-y divide-[#EEF3F4]">
-                  {requests.map((req) => (
+                  {activeRequests.map((req) => (
                     <li
                       key={req.id}
                       className="flex items-center justify-between gap-3 py-3"
@@ -310,6 +419,7 @@ export const UsersRolesDashboard: React.FC = () => {
                     </li>
                   ))}
                 </ul>
+                )}
               </section>
             )}
 
@@ -321,7 +431,7 @@ export const UsersRolesDashboard: React.FC = () => {
               {(
                 [
                   { id: 'users', label: 'Users', badge: 24, badgeTone: 'teal' },
-                  { id: 'requests', label: 'Requests', badge: requests.length, badgeTone: 'amber' },
+                  { id: 'requests', label: 'Requests', badge: activeRequests.length, badgeTone: 'amber' },
                   { id: 'roles', label: 'Roles and permissions' },
                   { id: 'invites', label: 'Invite codes' },
                 ] as const
@@ -561,14 +671,34 @@ export const UsersRolesDashboard: React.FC = () => {
 
             {activeTab === 'requests' && (
               <section className="rounded-[20px] border border-[#E4ECEE] bg-white p-5 shadow-[0_2px_10px_rgba(3,133,147,0.03)] sm:p-6">
-                <h2 className="text-[15px] font-bold text-[#038593]">
-                  Pending access requests ({requests.length})
-                </h2>
-                {requests.length === 0 ? (
-                  <p className="mt-4 text-[13px] text-[#6B7280]">All access requests have been reviewed.</p>
-                ) : (
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="text-[15px] font-bold text-[#038593]">
+                    Pending access requests ({activeRequests.length})
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => refetchRegistrations()}
+                    disabled={isRegsFetching}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-[#DDE7E9] bg-white px-3.5 py-1.5 text-[12px] font-semibold text-[#038593] hover:bg-[#F3FAFA] disabled:opacity-60"
+                  >
+                    <RefreshCw className={`h-3.5 w-3.5 ${isRegsFetching ? 'animate-spin' : ''}`} />
+                    <span>Refresh</span>
+                  </button>
+                </div>
+
+                {regsErrorMessage && (
+                  <div className="mt-4 rounded-[12px] border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 text-[12.5px] text-[#B91C1C]">
+                    {regsErrorMessage}
+                  </div>
+                )}
+
+                {isRegsLoading ? (
+                  <p className="mt-4 text-[13px] text-[#6B7280]">Loading pending access requests...</p>
+                ) : activeRequests.length === 0 && !isRegsError ? (
+                  <p className="mt-4 text-[13px] text-[#6B7280]">No pending registration requests.</p>
+                ) : activeRequests.length > 0 ? (
                   <ul className="mt-4 divide-y divide-[#EEF3F4]">
-                    {requests.map((req) => (
+                    {activeRequests.map((req) => (
                       <li key={req.id} className="flex flex-wrap items-center justify-between gap-3 py-3.5">
                         <div className="flex items-center gap-3">
                           <span className="flex h-10 w-10 items-center justify-center rounded-full bg-[#D9EFF1] text-[12px] font-bold text-[#038593]">
@@ -584,26 +714,25 @@ export const UsersRolesDashboard: React.FC = () => {
                         <div className="flex items-center gap-2">
                           <button
                             type="button"
-                            onClick={() => {
-                              setRequests((prev) => prev.filter((r) => r.id !== req.id));
-                              toast.info(`Declined ${req.name}'s request`);
-                            }}
-                            className="rounded-[10px] border border-[#DCE6E8] px-3.5 py-1.5 text-[12.5px] font-semibold text-[#4B5563] hover:bg-[#FEF2F2] hover:text-[#DC2626]"
+                            disabled={isRejecting || isApproving}
+                            onClick={() => handleDeclineRequest(req)}
+                            className="rounded-[10px] border border-[#DCE6E8] px-3.5 py-1.5 text-[12.5px] font-semibold text-[#4B5563] hover:bg-[#FEF2F2] hover:text-[#DC2626] disabled:opacity-60"
                           >
                             Decline
                           </button>
                           <button
                             type="button"
+                            disabled={isApproving || isRejecting}
                             onClick={() => handleApproveRequest(req)}
-                            className="rounded-[10px] bg-[#038593] px-3.5 py-1.5 text-[12.5px] font-semibold text-white hover:bg-[#02717D]"
+                            className="rounded-[10px] bg-[#038593] px-3.5 py-1.5 text-[12.5px] font-semibold text-white hover:bg-[#02717D] disabled:opacity-60"
                           >
-                            Approve
+                            {isApproving ? 'Approving...' : 'Approve'}
                           </button>
                         </div>
                       </li>
                     ))}
                   </ul>
-                )}
+                ) : null}
               </section>
             )}
 

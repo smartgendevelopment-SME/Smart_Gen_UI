@@ -12,6 +12,7 @@ import {
   Lock,
   Mail,
   MailCheck,
+  Phone,
   Send,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -25,6 +26,7 @@ import {
   classifyPasswordResetError,
   createInitialRecoveryState,
   getAdminSupportMailto,
+  isPhoneInput,
   maskEmail,
   normalizeRecoveryEmail,
   passwordRecoveryReducer,
@@ -218,7 +220,10 @@ export const ForgotPassword: React.FC<ForgotPasswordProps> = ({ onSubmit }) => {
           };
         }
       } else {
-        await forgotPassword({ email: normalizedEmail }).unwrap();
+        const payload = isPhoneInput(normalizedEmail)
+          ? { phone: normalizedEmail }
+          : { email: normalizedEmail };
+        await forgotPassword(payload).unwrap();
       }
 
       const cooldownEndsAt = Date.now() + RESEND_COOLDOWN_SECONDS * 1000;
@@ -430,7 +435,7 @@ export const ForgotPassword: React.FC<ForgotPasswordProps> = ({ onSubmit }) => {
               <p className="mt-3 max-w-[360px] text-center text-[15px] font-normal leading-[23px] text-[#656062]">
                 {label(
                   'auth.forgotSubtitle',
-                  "Enter the email linked to your account and we'll send you a link to reset your password.",
+                  "Enter your mobile number (for SMS) or email linked to your account and we'll send you a reset link.",
                 )}
               </p>
 
@@ -442,20 +447,24 @@ export const ForgotPassword: React.FC<ForgotPasswordProps> = ({ onSubmit }) => {
                       htmlFor={emailId}
                       className="mb-2 block text-[13px] font-semibold leading-[20px] text-[#656062]"
                     >
-                      {label('auth.emailLabel', 'Email address')}
+                      {label('auth.emailOrPhoneLabel', 'Mobile number or email')}
                     </label>
 
                     <div className="relative">
                       <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-4">
-                        <Mail className="h-[18px] w-[18px] text-[#656062]" aria-hidden="true" />
+                        {isPhoneInput(state.email) ? (
+                          <Phone className="h-[18px] w-[18px] text-[#038593]" aria-hidden="true" />
+                        ) : (
+                          <Mail className="h-[18px] w-[18px] text-[#656062]" aria-hidden="true" />
+                        )}
                       </div>
                       <input
                         id={emailId}
-                        name="email"
-                        type="email"
-                        inputMode="email"
-                        autoComplete="email"
-                        placeholder="name@company.com"
+                        name="identifier"
+                        type="text"
+                        inputMode="text"
+                        autoComplete="username"
+                        placeholder="07X XXX XXXX or name@company.com"
                         value={state.email}
                         onChange={handleEmailChange}
                         onBlur={handleEmailBlur}
@@ -556,21 +565,32 @@ export const ForgotPassword: React.FC<ForgotPasswordProps> = ({ onSubmit }) => {
                 id="check-email-heading"
                 className="mt-3 text-center text-[28px] font-bold leading-[36px] tracking-[-0.015em] text-[#038593] sm:text-[32px] sm:leading-[40px]"
               >
-                {label('auth.checkEmailTitle', 'Check your email')}
+                {isPhoneInput(state.email)
+                  ? label('auth.checkSmsTitle', 'Check your messages')
+                  : label('auth.checkEmailTitle', 'Check your email')}
               </h1>
 
               {/* Same message regardless of whether account exists */}
               <p className="mt-3 max-w-[380px] text-center text-[15px] font-normal leading-[23px] text-[#656062]">
-                {label(
-                  'auth.checkEmailSubtitle',
-                  "If an account exists for the email below, we've sent a link to reset your password. The link expires in 30 minutes.",
-                )}
+                {isPhoneInput(state.email)
+                  ? label(
+                      'auth.checkSmsSubtitle',
+                      "If an account exists for the mobile number below, we've sent an SMS with a link to reset your password. The link expires in 30 minutes.",
+                    )
+                  : label(
+                      'auth.checkEmailSubtitle',
+                      "If an account exists for the email below, we've sent a link to reset your password. The link expires in 30 minutes.",
+                    )}
               </p>
 
-              {/* Masked Email Pill + Change Action */}
+              {/* Masked Contact Pill + Change Action */}
               <div className="mt-5 flex w-full items-center justify-between gap-3 rounded-[12px] bg-[#F2F1F1] px-4 py-2.5">
                 <div className="flex min-w-0 items-center gap-2.5">
-                  <Mail className="h-4 w-4 shrink-0 text-[#656062]" aria-hidden="true" />
+                  {isPhoneInput(state.email) ? (
+                    <Phone className="h-4 w-4 shrink-0 text-[#038593]" aria-hidden="true" />
+                  ) : (
+                    <Mail className="h-4 w-4 shrink-0 text-[#656062]" aria-hidden="true" />
+                  )}
                   <span
                     className="truncate text-[14px] font-medium text-[#374151]"
                     data-testid="masked-recovery-email"
@@ -591,31 +611,12 @@ export const ForgotPassword: React.FC<ForgotPasswordProps> = ({ onSubmit }) => {
               {/* Action Card */}
               <div className="mt-6 w-full rounded-[20px] border border-[#D9E7E8] bg-white p-5 shadow-[0_8px_24px_rgba(3,133,147,0.08)] sm:p-6">
                 <div className="flex flex-col gap-3">
-                  {/* Open email app (routes to reset-password preview in dev without Supabase) */}
-                  {process.env.NODE_ENV === 'development' && !isSupabaseConfigured() ? (
-                    <Link
-                      href="/reset-password?token=demo"
-                      className="flex h-[50px] w-full items-center justify-center gap-2 rounded-[14px] bg-[#038593] px-4 text-[15px] font-semibold text-[#FCFDFE] shadow-[0_6px_16px_rgba(3,133,147,0.2)] hover:bg-[#02717D] active:bg-[#02616B] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#02A9B7] focus-visible:ring-offset-2 transition-all sm:text-[16px]"
-                    >
-                      <Mail className="h-4 w-4" aria-hidden="true" />
-                      <span>{label('auth.openEmailApp', 'Open email app')}</span>
-                    </Link>
-                  ) : (
-                    <a
-                      href="mailto:"
-                      className="flex h-[50px] w-full items-center justify-center gap-2 rounded-[14px] bg-[#038593] px-4 text-[15px] font-semibold text-[#FCFDFE] shadow-[0_6px_16px_rgba(3,133,147,0.2)] hover:bg-[#02717D] active:bg-[#02616B] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#02A9B7] focus-visible:ring-offset-2 transition-all sm:text-[16px]"
-                    >
-                      <Mail className="h-4 w-4" aria-hidden="true" />
-                      <span>{label('auth.openEmailApp', 'Open email app')}</span>
-                    </a>
-                  )}
-
-                  {/* Back to sign in (outline) */}
+                  {/* Primary button returns to sign in (no direct bypass to reset-password) */}
                   <Link
                     href="/login"
-                    className="flex h-[50px] w-full items-center justify-center rounded-[14px] border border-[#038593] bg-white px-4 text-[15px] font-semibold text-[#038593] hover:bg-[#E8F6F7]/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#02A9B7] focus-visible:ring-offset-2 transition-colors sm:text-[16px]"
+                    className="flex h-[50px] w-full items-center justify-center gap-2 rounded-[14px] bg-[#038593] px-4 text-[15px] font-semibold text-[#FCFDFE] shadow-[0_6px_16px_rgba(3,133,147,0.2)] hover:bg-[#02717D] active:bg-[#02616B] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#02A9B7] focus-visible:ring-offset-2 transition-all sm:text-[16px]"
                   >
-                    {label('auth.backToSignIn', 'Back to sign in')}
+                    <span>{label('auth.backToSignIn', 'Back to sign in')}</span>
                   </Link>
                 </div>
 
