@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import {
   Bell,
@@ -28,6 +28,10 @@ import {
 import { OverviewSidebar } from '@/components/admin/overview/overview-sidebar';
 import { OverviewHeader } from '@/components/admin/overview/overview-header';
 import type { DateRangeKey } from '@/components/admin/overview/overview-data';
+import {
+  useGetSettingsScreenQuery,
+  useUpdateSettingsScreenMutation,
+} from '@/services/api/adminScreensApiSlice';
 import { toast } from 'sonner';
 
 type SectionKey =
@@ -260,6 +264,25 @@ export const SettingsDashboard: React.FC = () => {
   const [draftValue, setDraftValue] = useState('');
   const [openMobileGroup, setOpenMobileGroup] = useState<string | null>('Your business');
 
+  const { data: settingsRes } = useGetSettingsScreenQuery();
+  const [updateSettingsApi] = useUpdateSettingsScreenMutation();
+  const settingsData = settingsRes?.data;
+
+  // Hydrate company details from live Postgres settings
+  useEffect(() => {
+    if (!settingsData) return;
+    setFieldsBySection((prev) => ({
+      ...prev,
+      company: prev.company.map((f) => {
+        if (f.key === 'name') return { ...f, value: settingsData.companyName };
+        if (f.key === 'address') return { ...f, value: `${settingsData.address} · ${settingsData.phone}` };
+        if (f.key === 'tin') return { ...f, value: settingsData.taxNumber };
+        if (f.key === 'timezone') return { ...f, value: `${settingsData.timezone} · ${settingsData.currency}` };
+        return f;
+      }),
+    }));
+  }, [settingsData]);
+
   const currentMeta = SECTION_DESCRIPTIONS[activeSection];
   const currentFields = fieldsBySection[activeSection];
 
@@ -274,12 +297,28 @@ export const SettingsDashboard: React.FC = () => {
     setDraftValue('');
   };
 
-  const saveEdit = (fieldKey: string) => {
+  const saveEdit = async (fieldKey: string) => {
     const trimmed = draftValue.trim();
     if (!trimmed) {
       toast.error('Value cannot be empty');
       return;
     }
+
+    if (activeSection === 'company' && ['name', 'address', 'tin'].includes(fieldKey)) {
+      try {
+        const payload =
+          fieldKey === 'name'
+            ? { companyName: trimmed }
+            : fieldKey === 'tin'
+              ? { taxNumber: trimmed }
+              : { address: trimmed.split('·')[0]?.trim() || trimmed, phone: trimmed.split('·')[1]?.trim() };
+        await updateSettingsApi(payload).unwrap();
+      } catch {
+        toast.error('Failed to save setting to server');
+        return;
+      }
+    }
+
     setFieldsBySection((prev) => ({
       ...prev,
       [activeSection]: prev[activeSection].map((f) =>
@@ -288,7 +327,7 @@ export const SettingsDashboard: React.FC = () => {
     }));
     setEditingKey(null);
     setDraftValue('');
-    toast.success('Setting updated');
+    toast.success('Setting saved');
   };
 
   return (

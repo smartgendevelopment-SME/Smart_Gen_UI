@@ -19,7 +19,6 @@ import {
 import { toast } from 'sonner';
 import {
   POS_CATEGORIES,
-  POS_PRODUCTS,
   formatSaleLkr,
   type CartItem,
   type PosProduct,
@@ -152,6 +151,7 @@ function ProductThumb({
 }
 
 interface PosNewSaleProps {
+  products?: PosProduct[];
   cart: CartItem[];
   onAddProduct: (product: PosProduct) => void;
   onUpdateQty: (productId: string, delta: number) => void;
@@ -162,6 +162,7 @@ interface PosNewSaleProps {
 }
 
 export const PosNewSale: React.FC<PosNewSaleProps> = ({
+  products = [],
   cart,
   onAddProduct,
   onUpdateQty,
@@ -171,7 +172,7 @@ export const PosNewSale: React.FC<PosNewSaleProps> = ({
   onCharge,
 }) => {
   const [search, setSearch] = useState('');
-  const [category, setCategory] = useState<(typeof POS_CATEGORIES)[number]>('All');
+  const [category, setCategory] = useState<string>('All');
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const [discountMode, setDiscountMode] = useState<'%' | 'LKR'>('LKR');
   const [discountValue, setDiscountValue] = useState(0);
@@ -180,7 +181,7 @@ export const PosNewSale: React.FC<PosNewSaleProps> = ({
 
   const filteredProducts = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return POS_PRODUCTS.filter((p) => {
+    return products.filter((p) => {
       if (category === 'Frequent' && !p.frequent) return false;
       if (category !== 'All' && category !== 'Frequent' && p.category !== category) {
         return false;

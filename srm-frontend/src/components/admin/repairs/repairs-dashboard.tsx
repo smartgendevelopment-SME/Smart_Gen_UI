@@ -48,6 +48,7 @@ import {
   type RepairAttentionItem,
   type RepairKpiCard,
 } from './repairs-dashboard-data';
+import { useGetRepairsScreenQuery } from '@/services/api/adminScreensApiSlice';
 import { toast } from 'sonner';
 
 function KpiSparkline({ data, color }: { data: number[]; color: string }) {
@@ -126,6 +127,58 @@ export const RepairsDashboard: React.FC = () => {
   const [dateRange, setDateRange] = useState<DateRangeKey>('7d');
   const [searchQuery, setSearchQuery] = useState('');
   const [showTable, setShowTable] = useState(false);
+  const { data: repairsRes } = useGetRepairsScreenQuery({
+    branch: selectedBranch,
+    range: dateRange,
+  });
+  const liveStats = repairsRes?.data.stats;
+  const repairKpis = REPAIR_KPIS.map((kpi) => {
+    if (!liveStats) return kpi;
+    if (kpi.id === 'open-jobs') return { ...kpi, value: String(liveStats.open) };
+    if (kpi.id === 'completed-today') return { ...kpi, value: String(liveStats.completedToday) };
+    if (kpi.id === 'overdue') return { ...kpi, value: String(liveStats.overdue) };
+    return kpi;
+  });
+  const pipelineStages = PIPELINE_STAGES.map((stage) => {
+    if (!liveStats) return stage;
+    const total = Math.max(1, liveStats.total);
+    if (stage.id === 'received') return { ...stage, count: liveStats.received, max: total };
+    if (stage.id === 'in-repair') return { ...stage, count: liveStats.inProgress, max: total };
+    if (stage.id === 'ready') return { ...stage, count: liveStats.ready, max: total };
+    return stage;
+  });
+  const liveSnapshotData = liveStats
+    ? [
+        { name: 'Received', value: liveStats.received, color: '#038593' },
+        { name: 'In repair', value: liveStats.inProgress, color: '#02A9B7' },
+        { name: 'Ready', value: liveStats.ready, color: '#EA9127' },
+        { name: 'Completed', value: liveStats.completed, color: '#89D0D6' },
+      ]
+    : REPAIR_SNAPSHOT_DATA;
+  const liveTechWorkload = repairsRes?.data.techWorkload
+    ? repairsRes.data.techWorkload.map((t) => ({
+        initials: t.initials,
+        name: t.name,
+        open: t.activeJobs,
+        dueToday: Math.min(t.activeJobs, 2),
+        maxOpen: Math.max(1, ...repairsRes.data.techWorkload.map((x) => x.activeJobs)),
+        busy: t.activeJobs >= 3,
+        rework: 2,
+      }))
+    : TECH_WORKLOAD_DATA;
+  const liveDueJobs = repairsRes?.data.jobs
+    ? repairsRes.data.jobs.slice(0, 4).map((j) => ({
+        id: j.reference,
+        device: j.device,
+        customer: j.customer,
+        tech: j.technician,
+        branch: j.branch,
+        overdue: j.isOverdue,
+        dueLabel: j.isOverdue ? 'Overdue' : j.status.replace(/_/g, ' '),
+        statusTag: j.issue,
+        statusTone: (j.isOverdue ? 'amber' : 'teal') as 'amber' | 'teal',
+      }))
+    : DUE_JOBS_DATA;
 
   return (
     <div className="min-h-screen w-full bg-[#F8FBFC]">
@@ -223,7 +276,7 @@ export const RepairsDashboard: React.FC = () => {
 
             {/* 4 KPI Cards */}
             <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
-              {REPAIR_KPIS.map((kpi) => (
+              {repairKpis.map((kpi) => (
                 <div
                   key={kpi.id}
                   className="rounded-[18px] border border-[#E4ECEE] bg-white p-4 shadow-[0_2px_10px_rgba(3,133,147,0.03)] sm:p-5"
@@ -271,7 +324,7 @@ export const RepairsDashboard: React.FC = () => {
                 </div>
 
                 <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-                  {PIPELINE_STAGES.map((stage) => {
+                  {pipelineStages.map((stage) => {
                     const pct = Math.max(10, Math.round((stage.count / stage.max) * 100));
                     return (
                       <div
@@ -446,7 +499,7 @@ export const RepairsDashboard: React.FC = () => {
                       <ResponsiveContainer width="100%" height="100%">
                         <PieChart>
                           <Pie
-                            data={REPAIR_SNAPSHOT_DATA}
+                            data={liveSnapshotData}
                             dataKey="value"
                             cx="50%"
                             cy="50%"
@@ -455,20 +508,20 @@ export const RepairsDashboard: React.FC = () => {
                             paddingAngle={1.5}
                             stroke="none"
                           >
-                            {REPAIR_SNAPSHOT_DATA.map((seg) => (
+                            {liveSnapshotData.map((seg) => (
                               <Cell key={seg.name} fill={seg.color} />
                             ))}
                           </Pie>
                         </PieChart>
                       </ResponsiveContainer>
                       <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center leading-tight">
-                        <span className="text-[22px] font-bold text-[#038593]">86</span>
+                        <span className="text-[22px] font-bold text-[#038593]">{liveStats?.total ?? 0}</span>
                         <span className="text-[11px] text-[#6B7280]">jobs</span>
                       </div>
                     </div>
 
                     <ul className="flex-1 space-y-2 text-[12px]">
-                      {REPAIR_SNAPSHOT_DATA.map((seg) => (
+                      {liveSnapshotData.map((seg) => (
                         <li key={seg.name} className="flex items-center justify-between gap-2">
                           <span className="inline-flex items-center gap-1.5 text-[#4B5563]">
                             <span
@@ -491,7 +544,7 @@ export const RepairsDashboard: React.FC = () => {
                     <div className="flex items-center justify-between">
                       <span className="text-[#4B5563]">Overdue</span>
                       <span className="rounded-full bg-[#FDECEC] px-2.5 py-0.5 text-[11px] font-bold text-[#DC2626]">
-                        • 4
+                        • {liveStats?.overdue ?? 0}
                       </span>
                     </div>
                   </div>
@@ -516,7 +569,7 @@ export const RepairsDashboard: React.FC = () => {
                     Technician workload
                   </h2>
                   <ul className="mt-4 space-y-4">
-                    {TECH_WORKLOAD_DATA.map((tech) => (
+                    {liveTechWorkload.map((tech) => (
                       <li key={tech.name} className="flex items-start gap-3">
                         <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#D9EFF1] text-[11px] font-bold text-[#038593]">
                           {tech.initials}
@@ -576,7 +629,7 @@ export const RepairsDashboard: React.FC = () => {
                     Due today and overdue
                   </h2>
                   <ul className="mt-3.5 divide-y divide-[#EEF3F4]">
-                    {DUE_JOBS_DATA.map((job) => (
+                    {liveDueJobs.map((job) => (
                       <li key={job.id} className="flex items-start justify-between gap-2.5 py-3">
                         <div className="flex min-w-0 items-start gap-2.5">
                           <span

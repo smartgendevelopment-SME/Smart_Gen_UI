@@ -27,12 +27,11 @@ import { OverviewSidebar } from '@/components/admin/overview/overview-sidebar';
 import { OverviewHeader } from '@/components/admin/overview/overview-header';
 import type { DateRangeKey } from '@/components/admin/overview/overview-data';
 import {
-  INITIAL_USERS,
-  INVITE_CODES,
   ROLE_PERMISSION_GROUPS,
   type AccessRequestItem,
   type TeamUserRow,
 } from './users-roles-data';
+import { useGetUsersScreenQuery } from '@/services/api/adminScreensApiSlice';
 import {
   useApproveAdminRegistrationMutation,
   useListAdminRegistrationsQuery,
@@ -159,7 +158,10 @@ export const UsersRolesDashboard: React.FC = () => {
   const [rejectRegistrationApi, { isLoading: isRejecting }] =
     useRejectAdminRegistrationMutation();
 
-  const [users] = useState<TeamUserRow[]>(INITIAL_USERS);
+  const { data: usersScreenRes } = useGetUsersScreenQuery({ branch: selectedBranch });
+  const usersScreen = usersScreenRes?.data;
+  const users: TeamUserRow[] = usersScreen?.users ?? [];
+  const inviteCodes = usersScreen?.invitations ?? [];
 
   const activeRequests = useMemo(() => {
     const rawList =
@@ -285,8 +287,8 @@ export const UsersRolesDashboard: React.FC = () => {
                   </span>
                   <span className="text-[12.5px] font-medium text-[#4B5563]">Total users</span>
                 </div>
-                <p className="mt-3 text-[26px] font-bold text-[#038593]">24</p>
-                <p className="mt-1 text-[11.5px] text-[#6B7280]">Across 4 branches</p>
+                <p className="mt-3 text-[26px] font-bold text-[#038593]">{usersScreen?.stats.totalUsers ?? users.length}</p>
+                <p className="mt-1 text-[11.5px] text-[#6B7280]">Across {usersScreen?.stats.branchCount ?? 1} branches</p>
               </div>
 
               <div className="rounded-[18px] border border-[#E4ECEE] bg-white p-4 shadow-[0_2px_10px_rgba(3,133,147,0.03)] sm:p-5">
@@ -296,9 +298,9 @@ export const UsersRolesDashboard: React.FC = () => {
                   </span>
                   <span className="text-[12.5px] font-medium text-[#4B5563]">Active today</span>
                 </div>
-                <p className="mt-3 text-[26px] font-bold text-[#038593]">17</p>
+                <p className="mt-3 text-[26px] font-bold text-[#038593]">{usersScreen?.stats.activeToday ?? 0}</p>
                 <span className="mt-1.5 inline-flex rounded-full bg-[#E6F6F7] px-2 py-0.5 text-[10.5px] font-semibold text-[#038593]">
-                  ↑ +3 vs yesterday
+                  Approved accounts
                 </span>
               </div>
 
@@ -322,7 +324,7 @@ export const UsersRolesDashboard: React.FC = () => {
                   </span>
                   <span className="text-[12.5px] font-medium text-[#4B5563]">Suspended</span>
                 </div>
-                <p className="mt-3 text-[26px] font-bold text-[#038593]">2</p>
+                <p className="mt-3 text-[26px] font-bold text-[#038593]">{usersScreen?.stats.suspended ?? 0}</p>
                 <span className="mt-1.5 inline-flex rounded-full bg-[#EEF2F3] px-2 py-0.5 text-[10.5px] font-semibold text-[#4B5563]">
                   Cannot sign in
                 </span>
@@ -430,7 +432,7 @@ export const UsersRolesDashboard: React.FC = () => {
             >
               {(
                 [
-                  { id: 'users', label: 'Users', badge: 24, badgeTone: 'teal' },
+                  { id: 'users', label: 'Users', badge: usersScreen?.stats.totalUsers ?? users.length, badgeTone: 'teal' },
                   { id: 'requests', label: 'Requests', badge: activeRequests.length, badgeTone: 'amber' },
                   { id: 'roles', label: 'Roles and permissions' },
                   { id: 'invites', label: 'Invite codes' },
@@ -515,7 +517,7 @@ export const UsersRolesDashboard: React.FC = () => {
                       Sort: Last active
                     </span>
                     <span className="text-[12px] font-semibold text-[#038593]">
-                      24 users
+                      {filteredUsers.length} users
                     </span>
                   </div>
                 </div>
@@ -779,7 +781,7 @@ export const UsersRolesDashboard: React.FC = () => {
                   </button>
                 </div>
                 <ul className="mt-4 divide-y divide-[#EEF3F4]">
-                  {INVITE_CODES.map((ic) => (
+                  {inviteCodes.map((ic) => (
                     <li key={ic.id} className="flex flex-wrap items-center justify-between gap-3 py-3.5">
                       <div>
                         <p className="font-mono text-[14px] font-bold text-[#038593]">{ic.code}</p>

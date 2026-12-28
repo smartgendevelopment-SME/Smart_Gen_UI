@@ -24,14 +24,11 @@ import { OverviewHeader } from '@/components/admin/overview/overview-header';
 import { ManageStocksModal } from '@/components/admin/overview/modals/manage-stocks-modal';
 import type { DateRangeKey } from '@/components/admin/overview/overview-data';
 import {
-  INVENTORY_CATEGORIES,
-  INVENTORY_ITEMS,
-  LOW_STOCK_ALERTS,
-  STOCK_MOVEMENTS,
   formatInvLkr,
   type InventoryItemRow,
   type StockStatus,
 } from './inventory-dashboard-data';
+import { useGetInventoryScreenQuery } from '@/services/api/adminScreensApiSlice';
 import { toast } from 'sonner';
 
 const STOCK_VALUE_SPARK = [
@@ -95,14 +92,38 @@ export const InventoryDashboard: React.FC = () => {
   const [branchModalOpen, setBranchModalOpen] = useState(false);
   const [stocksModalOpen, setStocksModalOpen] = useState(false);
 
+  const { data: invRes } = useGetInventoryScreenQuery({ branch: selectedBranch });
+  const invData = invRes?.data;
+
   const [itemSearch, setItemSearch] = useState('');
-  const [category, setCategory] = useState<(typeof INVENTORY_CATEGORIES)[number]>('All');
+  const [category, setCategory] = useState<string>('All');
   const [statusFilter, setStatusFilter] = useState<'all' | StockStatus>('all');
   const [viewMode, setViewMode] = useState<'list' | 'grid'>('list');
 
+  const liveItems: InventoryItemRow[] = useMemo(() => {
+    return (invData?.items ?? []).map((item) => ({
+      id: item.id,
+      name: item.name,
+      sku: item.sku,
+      category: item.category,
+      branch: item.branch,
+      qty: item.qty,
+      status: item.status === 'Out' ? 'out' : item.status === 'Low' ? 'low' : 'in-stock',
+      lowBadge: item.status === 'Low' ? `Low ${item.qty}` : undefined,
+      price: item.price,
+      visual: item.visual,
+      frequent: item.qty >= 10,
+    }));
+  }, [invData]);
+
+  const liveCategories = useMemo(
+    () => invData?.categories ?? ['All'],
+    [invData],
+  );
+
   const filteredItems = useMemo(() => {
     const q = itemSearch.trim().toLowerCase();
-    return INVENTORY_ITEMS.filter((item) => {
+    return liveItems.filter((item) => {
       if (selectedBranch !== 'All branches' && item.branch !== selectedBranch) return false;
       if (category === 'Frequent' && !item.frequent) return false;
       if (category !== 'All' && category !== 'Frequent' && item.category !== category) {
@@ -116,7 +137,7 @@ export const InventoryDashboard: React.FC = () => {
         item.category.toLowerCase().includes(q)
       );
     });
-  }, [itemSearch, category, statusFilter, selectedBranch]);
+  }, [liveItems, itemSearch, category, statusFilter, selectedBranch]);
 
   return (
     <div className="min-h-screen w-full bg-[#F8FBFC]">
@@ -187,8 +208,8 @@ export const InventoryDashboard: React.FC = () => {
                   <ChevronRight className="h-4 w-4 text-[#6B7280]" />
                 </div>
                 <p className="mt-2 text-[20px] font-bold leading-tight tracking-[-0.02em] text-[#038593] sm:text-[22px]">
-                  <span className="sm:hidden">LKR 12.45M</span>
-                  <span className="hidden sm:inline">LKR 12,450,000.00</span>
+                  <span className="sm:hidden">LKR {((invData?.stats.stockValue ?? 0) / 1000000).toFixed(2)}M</span>
+                  <span className="hidden sm:inline">{formatInvLkr(invData?.stats.stockValue ?? 0)}</span>
                 </p>
                 <div className="mt-2 h-[30px] w-full" aria-hidden="true">
                   <ResponsiveContainer width="100%" height="100%">
@@ -211,7 +232,7 @@ export const InventoryDashboard: React.FC = () => {
                   <span className="text-[12.5px] font-medium text-[#4B5563]">Low-stock items</span>
                   <ChevronRight className="h-4 w-4 text-[#6B7280]" />
                 </div>
-                <p className="mt-2 text-[26px] font-bold text-[#038593]">9</p>
+                <p className="mt-2 text-[26px] font-bold text-[#038593]">{invData?.stats.lowStockCount ?? 0}</p>
                 <span className="mt-2 inline-flex rounded-full bg-[#FDF1E0] px-2.5 py-0.5 text-[10.5px] font-semibold text-[#B45309]">
                   Below reorder level
                 </span>
@@ -222,7 +243,7 @@ export const InventoryDashboard: React.FC = () => {
                   <span className="text-[12.5px] font-medium text-[#4B5563]">Out of stock</span>
                   <ChevronRight className="h-4 w-4 text-[#6B7280]" />
                 </div>
-                <p className="mt-2 text-[26px] font-bold text-[#038593]">2</p>
+                <p className="mt-2 text-[26px] font-bold text-[#038593]">{invData?.stats.outOfStockCount ?? 0}</p>
                 <span className="mt-2 inline-flex items-center gap-1 rounded-full bg-[#FDECEC] px-2.5 py-0.5 text-[10.5px] font-semibold text-[#DC2626]">
                   <span className="h-1.5 w-1.5 rounded-full bg-[#DC2626]" />
                   Out of stock
@@ -234,7 +255,7 @@ export const InventoryDashboard: React.FC = () => {
                   <span className="text-[12.5px] font-medium text-[#4B5563]">Transfers in transit</span>
                   <ChevronRight className="h-4 w-4 text-[#6B7280]" />
                 </div>
-                <p className="mt-2 text-[26px] font-bold text-[#038593]">3</p>
+                <p className="mt-2 text-[26px] font-bold text-[#038593]">{invData?.stats.inTransit ?? 0}</p>
                 <span className="mt-2 inline-flex rounded-full bg-[#EEF2F3] px-2.5 py-0.5 text-[10.5px] font-semibold text-[#4B5563]">
                   On the way
                 </span>
@@ -386,7 +407,7 @@ export const InventoryDashboard: React.FC = () => {
               {/* Filter Chips Row */}
               <div className="mt-4 flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
                 <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-                  {INVENTORY_CATEGORIES.map((cat) => (
+                  {liveCategories.map((cat) => (
                     <button
                       key={cat}
                       type="button"
@@ -516,7 +537,7 @@ export const InventoryDashboard: React.FC = () => {
               {/* Footer Pagination */}
               <div className="mt-4 flex flex-col gap-3 border-t border-[#EEF3F4] pt-4 sm:flex-row sm:items-center sm:justify-between">
                 <p className="text-[12px] text-[#6B7280]">
-                  Showing 1 to {filteredItems.length} of 248
+                  Showing 1 to {filteredItems.length} of {invData?.stats.totalItems ?? filteredItems.length}
                 </p>
 
                 <div className="flex items-center gap-1.5">
@@ -555,20 +576,11 @@ export const InventoryDashboard: React.FC = () => {
                 </div>
 
                 <ul className="mt-3 divide-y divide-[#EEF3F4]">
-                  {STOCK_MOVEMENTS.map((mv) => (
+                  {(invData?.movements ?? []).map((mv) => (
                     <li key={mv.id} className="flex items-center justify-between gap-3 py-3">
                       <div className="flex min-w-0 items-center gap-3">
-                        <span
-                          className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] ${
-                            mv.icon === 'transfer' || mv.icon === 'adjustment'
-                              ? 'bg-[#FDF1E0] text-[#D97706]'
-                              : 'bg-[#E6F6F7] text-[#038593]'
-                          }`}
-                        >
-                          {mv.icon === 'intake' && <ArrowDown className="h-4 w-4" />}
-                          {mv.icon === 'sale' && <ShoppingCart className="h-3.5 w-3.5" />}
-                          {mv.icon === 'transfer' && <Truck className="h-3.5 w-3.5" />}
-                          {mv.icon === 'adjustment' && <SlidersHorizontal className="h-3.5 w-3.5" />}
+                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] bg-[#E6F6F7] text-[#038593]">
+                          <Truck className="h-3.5 w-3.5" />
                         </span>
                         <div className="min-w-0">
                           <p className="truncate text-[13px] font-bold text-[#038593]">{mv.title}</p>
@@ -578,6 +590,9 @@ export const InventoryDashboard: React.FC = () => {
                       <span className="shrink-0 text-[11.5px] text-[#6B7280]">{mv.time}</span>
                     </li>
                   ))}
+                  {(invData?.movements ?? []).length === 0 && (
+                    <li className="py-4 text-[12.5px] text-[#6B7280]">No recent stock movements yet.</li>
+                  )}
                 </ul>
               </section>
 
@@ -591,7 +606,7 @@ export const InventoryDashboard: React.FC = () => {
                 </div>
 
                 <ul className="mt-3 divide-y divide-[#EEF3F4]">
-                  {LOW_STOCK_ALERTS.map((alert) => (
+                  {(invData?.alerts ?? []).map((alert) => (
                     <li key={alert.id} className="flex items-center justify-between gap-3 py-3">
                       <div className="min-w-0">
                         <p className="truncate text-[13px] font-bold text-[#038593]">{alert.name}</p>
@@ -599,15 +614,18 @@ export const InventoryDashboard: React.FC = () => {
                       </div>
                       <span
                         className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
-                          alert.critical
+                          alert.status === 'Out'
                             ? 'bg-[#FDECEC] text-[#DC2626]'
                             : 'bg-[#FDF1E0] text-[#B45309]'
                         }`}
                       >
-                        {alert.critical ? `• Qty ${alert.qty}` : `Qty ${alert.qty}`}
+                        {alert.status === 'Out' ? `• Qty ${alert.qty}` : `Qty ${alert.qty}`}
                       </span>
                     </li>
                   ))}
+                  {(invData?.alerts ?? []).length === 0 && (
+                    <li className="py-4 text-[12.5px] text-[#6B7280]">All items are above reorder level.</li>
+                  )}
                 </ul>
               </section>
             </div>
