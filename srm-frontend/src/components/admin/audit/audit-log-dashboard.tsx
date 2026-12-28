@@ -31,12 +31,12 @@ import { OverviewHeader } from '@/components/admin/overview/overview-header';
 import type { DateRangeKey } from '@/components/admin/overview/overview-data';
 import {
   AUDIT_CATEGORIES,
-  AUDIT_LOG_ENTRIES,
   EVENTS_SPARKLINE,
   type AuditCategory,
   type AuditLogEntry,
   type AuditResult,
 } from './audit-log-data';
+import { useGetAuditLogScreenQuery } from '@/services/api/adminScreensApiSlice';
 import { toast } from 'sonner';
 
 function EventIcon({ icon }: { icon: AuditLogEntry['icon'] }) {
@@ -117,9 +117,52 @@ export const AuditLogDashboard: React.FC = () => {
   const [showNewBanner, setShowNewBanner] = useState(true);
   const [rowsPerPage, setRowsPerPage] = useState<25 | 50 | 100>(50);
 
+  const { data: auditRes } = useGetAuditLogScreenQuery();
+  const auditData = auditRes?.data;
+
+  const liveEntries: AuditLogEntry[] = useMemo(() => {
+    return (auditData?.entries ?? []).map((e) => {
+      const icon: AuditLogEntry['icon'] =
+        e.module === 'Security'
+          ? 'security'
+          : e.module === 'Users'
+            ? 'user'
+            : e.module === 'Repair'
+              ? 'repair'
+              : 'export';
+      const category: AuditCategory =
+        e.module === 'Security'
+          ? 'Security events'
+          : e.module === 'Users'
+            ? 'Approvals'
+            : 'All activity';
+      const userInitials =
+        e.user
+          .split(/\s+/)
+          .slice(0, 2)
+          .map((p) => p[0]?.toUpperCase() || '')
+          .join('') || 'AD';
+      return {
+        id: e.id,
+        icon,
+        category,
+        timeLabel: e.time,
+        relativeTime: e.relative,
+        title: e.event,
+        subtitle: `${e.module} · ${e.branch}`,
+        userInitials,
+        userName: e.user,
+        userRole: e.role,
+        recordCode: e.record === '—' ? undefined : e.record,
+        result: e.result,
+        source: e.source === 'Mobile app' ? 'Mobile app' : 'Web',
+      };
+    });
+  }, [auditData]);
+
   const filteredEntries = useMemo(() => {
     const q = headerSearch.trim().toLowerCase();
-    return AUDIT_LOG_ENTRIES.filter((entry) => {
+    return liveEntries.filter((entry) => {
       if (category !== 'All activity' && entry.category !== category) return false;
       if (resultFilter !== 'All' && entry.result !== resultFilter) return false;
       if (!q) return true;
@@ -130,7 +173,7 @@ export const AuditLogDashboard: React.FC = () => {
         entry.subtitle.toLowerCase().includes(q)
       );
     });
-  }, [category, resultFilter, headerSearch]);
+  }, [liveEntries, category, resultFilter, headerSearch]);
 
   const toggleSelect = (id: string) => {
     setSelectedIds((prev) =>
@@ -236,7 +279,7 @@ export const AuditLogDashboard: React.FC = () => {
               <div className="rounded-[18px] border border-[#E4ECEE] bg-white p-4 shadow-[0_2px_10px_rgba(3,133,147,0.03)] sm:p-5">
                 <p className="text-[12px] font-medium text-[#6B7280]">Events in this range</p>
                 <div className="mt-2 flex items-end justify-between gap-2">
-                  <p className="text-[24px] font-bold text-[#038593] sm:text-[26px]">1,284</p>
+                  <p className="text-[24px] font-bold text-[#038593] sm:text-[26px]">{auditData?.stats.totalEvents ?? filteredEntries.length}</p>
                   <div className="h-[28px] w-[72px] shrink-0" aria-hidden="true">
                     <ResponsiveContainer width="100%" height="100%">
                       <LineChart data={EVENTS_SPARKLINE}>
@@ -250,7 +293,7 @@ export const AuditLogDashboard: React.FC = () => {
               <div className="rounded-[18px] border border-[#E4ECEE] bg-white p-4 shadow-[0_2px_10px_rgba(3,133,147,0.03)] sm:p-5">
                 <p className="text-[12px] font-medium text-[#6B7280]">Approvals</p>
                 <div className="mt-2 flex items-center justify-between gap-2">
-                  <p className="text-[24px] font-bold text-[#038593] sm:text-[26px]">37</p>
+                  <p className="text-[24px] font-bold text-[#038593] sm:text-[26px]">{auditData?.stats.approvals ?? 0}</p>
                   <span className="rounded-full bg-[#FDF1E0] px-2.5 py-0.5 text-[10.5px] font-semibold text-[#B45309]">
                     5 pending
                   </span>
@@ -260,7 +303,7 @@ export const AuditLogDashboard: React.FC = () => {
               <div className="rounded-[18px] border border-[#E4ECEE] bg-white p-4 shadow-[0_2px_10px_rgba(3,133,147,0.03)] sm:p-5">
                 <p className="text-[12px] font-medium text-[#6B7280]">Security events</p>
                 <div className="mt-2 flex items-center justify-between gap-2">
-                  <p className="text-[24px] font-bold text-[#038593] sm:text-[26px]">6</p>
+                  <p className="text-[24px] font-bold text-[#038593] sm:text-[26px]">{auditData?.stats.securityEvents ?? 0}</p>
                   <span className="inline-flex items-center gap-1 rounded-full bg-[#FDF1E0] px-2.5 py-0.5 text-[10.5px] font-semibold text-[#B45309]">
                     <Shield className="h-3 w-3" />
                     Review

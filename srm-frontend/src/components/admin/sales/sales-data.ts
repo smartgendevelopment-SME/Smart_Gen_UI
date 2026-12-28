@@ -341,8 +341,9 @@ export const RECENT_INVOICES: SalesInvoiceRow[] = [
   { id: 'INV-20412', customer: 'Walk-in', total: 3500, status: 'Voided', method: 'Cash', cashier: 'Dilani M.', time: 'Yesterday' },
 ];
 
-export function formatSaleLkr(amount: number): string {
-  return `LKR ${amount.toLocaleString('en-US', {
+export function formatSaleLkr(amount: number | undefined | null): string {
+  const safe = Number.isFinite(Number(amount)) ? Number(amount) : 0;
+  return `LKR ${safe.toLocaleString('en-US', {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   })}`;

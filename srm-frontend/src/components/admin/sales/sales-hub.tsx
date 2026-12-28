@@ -5,13 +5,12 @@ import { OverviewSidebar } from '@/components/admin/overview/overview-sidebar';
 import { OverviewHeader } from '@/components/admin/overview/overview-header';
 import type { DateRangeKey } from '@/components/admin/overview/overview-data';
 import {
-  INITIAL_HELD_SALES,
-  POS_PRODUCTS,
   type CartItem,
   type HeldSale,
   type PosProduct,
   type SalesTabKey,
 } from './sales-data';
+import { useGetSalesScreenQuery } from '@/services/api/adminScreensApiSlice';
 import { PosNewSale } from './pos-new-sale';
 import { HeldSalesView } from './held-sales-view';
 import { SalesDashboardView } from './sales-dashboard-view';
@@ -26,11 +25,62 @@ export const SalesHub: React.FC = () => {
   const [dateRange, setDateRange] = useState<DateRangeKey>('7d');
   const [searchQuery, setSearchQuery] = useState('');
 
+  const { data: salesRes } = useGetSalesScreenQuery({ branch: selectedBranch });
+  const liveProducts: PosProduct[] = (salesRes?.data.products ?? []).map((p) => ({
+    id: p.id,
+    name: p.name,
+    sku: p.sku,
+    category: p.category,
+    price: p.price,
+    stock: p.stock,
+    visual:
+      p.visual === 'screen'
+        ? 'oled'
+        : p.visual === 'charger'
+          ? 'charger'
+          : p.visual === 'battery'
+            ? 'powerbank'
+            : p.visual === 'glass'
+              ? 'lcd'
+              : 'case',
+    frequent: p.stock >= 10,
+  }));
+
   // POS cart starts empty so the right cart opens automatically when a product is selected
   const [cart, setCart] = useState<CartItem[]>([]);
-  const [heldSales, setHeldSales] = useState<HeldSale[]>(INITIAL_HELD_SALES);
+  const [localHeldSales, setLocalHeldSales] = useState<HeldSale[]>([]);
+  const [dismissedHeldIds, setDismissedHeldIds] = useState<string[]>([]);
   // Held detail drawer starts closed so it opens automatically when a held sale is selected
   const [selectedHeldId, setSelectedHeldId] = useState<string | null>(null);
+
+  // Derive real held sales from PENDING payments in Supabase Postgres + any newly held in this session
+  const pendingDbHeld: HeldSale[] = (salesRes?.data.invoices ?? [])
+    .filter((inv) => inv.status === 'PENDING' && !dismissedHeldIds.includes(inv.id))
+    .map((inv) => ({
+      id: inv.id,
+      customerName: inv.customerName || 'Walk-in',
+      isWalkIn: inv.customerName === 'Walk-in Customer',
+      itemCount: 1,
+      time: new Date(inv.date).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }),
+      note: `Pending ${inv.method.replace(/_/g, ' ')} payment · ${inv.reference}`,
+      total: Number(inv.amount ?? 0),
+      expiresLabel: 'Pending payment',
+      urgent: false,
+      expired: false,
+      fromJob: inv.reference,
+      mine: true,
+      items: [],
+      discount: 0,
+    }));
+
+  const heldSales = [...localHeldSales, ...pendingDbHeld];
+  const setHeldSales = (updater: HeldSale[] | ((prev: HeldSale[]) => HeldSale[])) => {
+    const next = typeof updater === 'function' ? updater(heldSales) : updater;
+    const nextIds = new Set(next.map((s) => s.id));
+    const removed = heldSales.filter((s) => !nextIds.has(s.id)).map((s) => s.id);
+    if (removed.length > 0) setDismissedHeldIds((prev) => [...prev, ...removed]);
+    setLocalHeldSales(next.filter((s) => s.id.startsWith('h-')));
+  };
 
   const activeHeldCount = heldSales.filter((s) => !s.expired).length;
 
@@ -265,6 +315,7 @@ export const SalesHub: React.FC = () => {
           <div className="mx-auto w-full max-w-[1440px]">
             {activeTab === 'new-sale' && (
               <PosNewSale
+                products={liveProducts}
                 cart={cart}
                 onAddProduct={handleAddProduct}
                 onUpdateQty={handleUpdateQty}
@@ -288,6 +339,8 @@ export const SalesHub: React.FC = () => {
 
             {activeTab === 'dashboard' && (
               <SalesDashboardView
+                summary={salesRes?.data.summary}
+                liveInvoices={salesRes?.data.invoices}
                 onNewSale={() => setActiveTab('new-sale')}
                 onOpenHeld={() => setActiveTab('held')}
               />

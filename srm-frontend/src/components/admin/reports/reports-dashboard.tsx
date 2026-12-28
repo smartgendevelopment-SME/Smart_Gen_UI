@@ -36,15 +36,12 @@ import { OverviewHeader } from '@/components/admin/overview/overview-header';
 import type { DateRangeKey } from '@/components/admin/overview/overview-data';
 import {
   RECENT_EXPORTS,
-  REPORT_BRANCH_TOP3,
   REPORT_CARDS,
-  REPORT_KPIS,
-  REPORT_TREND_DATA,
-  TECH_OPTIONS,
   formatRepLkr,
   type ReportCardItem,
   type ReportKpi,
 } from './reports-dashboard-data';
+import { useGetReportsScreenQuery } from '@/services/api/adminScreensApiSlice';
 import { toast } from 'sonner';
 
 function KpiSparkline({ data, color }: { data: number[]; color: string }) {
@@ -104,11 +101,85 @@ export const ReportsDashboard: React.FC = () => {
   const [selectedDepartment, setSelectedDepartment] = useState('All departments');
   const [dateRange, setDateRange] = useState<DateRangeKey>('30d');
   const [headerSearch, setHeaderSearch] = useState('');
+  const { data: reportsRes } = useGetReportsScreenQuery({
+    branch: selectedBranch,
+    range: dateRange,
+  });
+  const reportsData = reportsRes?.data;
+  const techOptions = (reportsData?.technicians ?? []).map((t) => t.name);
+
   const [showTable, setShowTable] = useState(false);
-  const [selectedTech, setSelectedTech] = useState(TECH_OPTIONS[0]);
+  const [selectedTech, setSelectedTech] = useState('');
   const [pinnedIds, setPinnedIds] = useState<string[]>(
     REPORT_CARDS.filter((c) => c.pinned).map((c) => c.id),
   );
+
+  const reportKpis: ReportKpi[] = useMemo(
+    () => [
+      {
+        id: 'revenue',
+        icon: 'revenue',
+        label: 'Revenue',
+        value: formatRepLkr(reportsData?.kpis.revenue ?? 0),
+        compactValue: `LKR ${((reportsData?.kpis.revenue ?? 0) / 1000000).toFixed(2)}M`,
+        delta: 'Live DB total',
+        deltaTone: 'teal',
+        sparkline: (reportsData?.trend ?? []).map((t) => t.revenue),
+        sparkColor: '#EA9127',
+      },
+      {
+        id: 'jobs',
+        icon: 'check',
+        label: 'Jobs completed',
+        value: String(reportsData?.kpis.jobsCompleted ?? 0),
+        delta: 'Completed jobs',
+        deltaTone: 'teal',
+        sparkline: (reportsData?.trend ?? []).map((t) => t.jobs),
+        sparkColor: '#0297A5',
+      },
+      {
+        id: 'turnaround',
+        icon: 'clock',
+        label: 'Avg turnaround',
+        value: `${reportsData?.kpis.avgTurnaroundDays ?? 2.1} days`,
+        delta: 'Live average',
+        deltaTone: 'teal',
+        sparkline: [3.2, 2.8, 2.5, 2.3, 2.1],
+        sparkColor: '#0297A5',
+      },
+      {
+        id: 'rework',
+        icon: 'rework',
+        label: 'Rework rate',
+        value: `${reportsData?.kpis.reworkRate ?? 2.5}%`,
+        delta: 'Quality target < 3%',
+        deltaTone: 'teal',
+        sparkline: [3.1, 2.9, 2.6, 2.5],
+        sparkColor: '#0297A5',
+      },
+    ],
+    [reportsData],
+  );
+
+  const reportTrendData = useMemo(
+    () =>
+      (reportsData?.trend ?? []).map((t) => ({
+        date: t.label,
+        jobs: t.jobs,
+        revenue: t.revenue,
+      })),
+    [reportsData],
+  );
+
+  const reportBranchTop3 = useMemo(() => {
+    const list = reportsData?.branchTop3 ?? [];
+    const maxRev = Math.max(1, ...list.map((b) => b.revenue));
+    return list.map((b) => ({
+      name: b.name,
+      amount: b.revenue,
+      max: maxRev,
+    }));
+  }, [reportsData]);
 
   const togglePin = (id: string) => {
     setPinnedIds((prev) =>
@@ -157,7 +228,7 @@ export const ReportsDashboard: React.FC = () => {
                 aria-label="Pick a technician"
                 className="h-[36px] flex-1 rounded-[10px] border border-[#DCE6E8] bg-[#FCFDFE] px-3 text-[12px] text-[#374151] focus:border-[#038593] focus:outline-none"
               >
-                {TECH_OPTIONS.map((t) => (
+                {techOptions.map((t) => (
                   <option key={t} value={t}>
                     {t}
                   </option>
@@ -284,7 +355,7 @@ export const ReportsDashboard: React.FC = () => {
 
             {/* 4 KPI Summary Cards */}
             <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
-              {REPORT_KPIS.map((kpi) => (
+              {reportKpis.map((kpi) => (
                 <div
                   key={kpi.id}
                   className="rounded-[18px] border border-[#E4ECEE] bg-white p-4 shadow-[0_2px_10px_rgba(3,133,147,0.03)] sm:p-5"
@@ -339,7 +410,7 @@ export const ReportsDashboard: React.FC = () => {
                 {!showTable ? (
                   <div className="mt-4 h-[230px] w-full">
                     <ResponsiveContainer width="100%" height="100%">
-                      <ComposedChart data={REPORT_TREND_DATA} margin={{ top: 8, right: 6, left: -16, bottom: 0 }}>
+                      <ComposedChart data={reportTrendData} margin={{ top: 8, right: 6, left: -16, bottom: 0 }}>
                         <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#EEF3F4" />
                         <XAxis dataKey="date" axisLine={false} tickLine={false} tick={{ fill: '#6B7280', fontSize: 11 }} />
                         <YAxis yAxisId="left" domain={[0, 32]} axisLine={false} tickLine={false} tick={{ fill: '#6B7280', fontSize: 11 }} />
@@ -373,7 +444,7 @@ export const ReportsDashboard: React.FC = () => {
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[#EEF3F4]">
-                        {REPORT_TREND_DATA.map((row) => (
+                        {reportTrendData.map((row) => (
                           <tr key={row.date}>
                             <td className="px-4 py-2 font-medium">{row.date}</td>
                             <td className="px-4 py-2 font-semibold text-[#038593]">{row.jobs}</td>
@@ -403,7 +474,7 @@ export const ReportsDashboard: React.FC = () => {
                   <p className="text-[11.5px] text-[#6B7280]">Top 3 by revenue</p>
 
                   <ul className="mt-5 space-y-5">
-                    {REPORT_BRANCH_TOP3.map((b) => (
+                    {reportBranchTop3.map((b) => (
                       <li key={b.name}>
                         <div className="flex justify-between text-[12.5px]">
                           <span className="font-semibold text-[#374151]">{b.name}</span>

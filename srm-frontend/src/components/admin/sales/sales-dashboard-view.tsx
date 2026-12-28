@@ -106,11 +106,24 @@ function StatusBadge({ status }: { status: SalesInvoiceRow['status'] }) {
 }
 
 interface SalesDashboardViewProps {
+  summary?: { totalRevenue: number; totalInvoices: number; pendingPayments: number };
+  liveInvoices?: Array<{
+    id: string;
+    reference: string;
+    customerName: string;
+    branch: string;
+    method: string;
+    status: string;
+    amount: number;
+    date: string;
+  }>;
   onNewSale: () => void;
   onOpenHeld: () => void;
 }
 
 export const SalesDashboardView: React.FC<SalesDashboardViewProps> = ({
+  summary,
+  liveInvoices,
   onNewSale,
   onOpenHeld,
 }) => {
@@ -119,10 +132,22 @@ export const SalesDashboardView: React.FC<SalesDashboardViewProps> = ({
   const [invoiceFilter, setInvoiceFilter] = useState<'All' | SalesInvoiceRow['status']>('All');
   const [showTable, setShowTable] = useState(false);
 
+  const mappedInvoices: SalesInvoiceRow[] = liveInvoices
+    ? liveInvoices.map((inv) => ({
+        id: inv.reference || inv.id,
+        customer: inv.customerName || 'Walk-in Customer',
+        total: Number(inv.amount ?? 0),
+        status: inv.status === 'COMPLETED' ? 'Paid' : inv.status === 'PENDING' ? 'Unpaid' : 'Part-paid',
+        method: inv.method.replace(/_/g, ' '),
+        cashier: inv.branch || 'Colombo',
+        time: new Date(inv.date).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' }),
+      }))
+    : RECENT_INVOICES;
+
   const visibleInvoices =
     invoiceFilter === 'All'
-      ? RECENT_INVOICES
-      : RECENT_INVOICES.filter((inv) => inv.status === invoiceFilter);
+      ? mappedInvoices
+      : mappedInvoices.filter((inv) => inv.status === invoiceFilter);
 
   return (
     <div className="space-y-5">
@@ -180,12 +205,12 @@ export const SalesDashboardView: React.FC<SalesDashboardViewProps> = ({
             <span>Sales today</span>
           </div>
           <p className="mt-3 text-[20px] font-bold tracking-[-0.02em] text-[#038593] sm:text-[24px]">
-            LKR 284,500.00
+            {formatSaleLkr(summary?.totalRevenue ?? 0)}
           </p>
-          <span className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-[#FDF1E0] px-2 py-0.5 text-[10.5px] font-semibold text-[#B45309]">
-            <ArrowDown className="h-3 w-3" /> 3% vs yesterday
+          <span className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-[#E6F6F7] px-2 py-0.5 text-[10.5px] font-semibold text-[#038593]">
+            Live DB revenue
           </span>
-          <MiniSparkline data={[22, 26, 21, 24, 19, 17, 15]} color="#EA9127" />
+          <MiniSparkline data={[22, 26, 21, 24, 19, 17, 25]} color="#0297A5" />
         </div>
 
         <div className="rounded-[18px] border border-[#E4ECEE] bg-white p-4 shadow-[0_2px_10px_rgba(3,133,147,0.03)] sm:p-5">
@@ -193,15 +218,15 @@ export const SalesDashboardView: React.FC<SalesDashboardViewProps> = ({
             <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[#E6F6F7] text-[#038593]">
               <FileText className="h-3.5 w-3.5" />
             </span>
-            <span>Invoices today</span>
+            <span>Invoices</span>
           </div>
           <p className="mt-3 text-[22px] font-bold tracking-[-0.02em] text-[#038593] sm:text-[26px]">
-            23
+            {summary?.totalInvoices ?? mappedInvoices.length}
           </p>
           <span className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-[#E6F6F7] px-2 py-0.5 text-[10.5px] font-semibold text-[#038593]">
-            <ArrowUp className="h-3 w-3" /> 4 vs yesterday
+            {summary?.pendingPayments ?? 0} pending
           </span>
-          <MiniSparkline data={[14, 16, 15, 19, 18, 22, 23]} color="#0297A5" />
+          <MiniSparkline data={[14, 16, 15, 19, 18, 22, summary?.totalInvoices ?? 1]} color="#0297A5" />
         </div>
 
         <div className="rounded-[18px] border border-[#E4ECEE] bg-white p-4 shadow-[0_2px_10px_rgba(3,133,147,0.03)] sm:p-5">
@@ -209,10 +234,10 @@ export const SalesDashboardView: React.FC<SalesDashboardViewProps> = ({
             <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[#E6F6F7] text-[#038593]">
               <Wallet className="h-3.5 w-3.5" />
             </span>
-            <span>Collected today</span>
+            <span>Collected</span>
           </div>
           <p className="mt-3 text-[20px] font-bold tracking-[-0.02em] text-[#038593] sm:text-[24px]">
-            LKR 241,000.00
+            {formatSaleLkr(summary?.totalRevenue ?? 0)}
           </p>
           <p className="mt-1.5 text-[11px] text-[#6B7280]">Cash, Card, Transfer</p>
           <MiniSparkline data={[12, 17, 16, 19, 21, 22, 24]} color="#0297A5" />
