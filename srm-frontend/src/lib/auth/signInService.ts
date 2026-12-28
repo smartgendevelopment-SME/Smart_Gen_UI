@@ -20,7 +20,7 @@ export const AUTH_TOKEN_KEY = 'auth_token';
  * Temporary frontend-only demo authentication toggle.
  * Set to `false` when re-enabling official Supabase / REST backend authentication.
  */
-export const DEMO_AUTH_ENABLED = true;
+export const DEMO_AUTH_ENABLED = false;
 export const DEMO_ACCESS_TOKEN = 'demo-smartgen-token';
 export const DEMO_CREDENTIALS = {
   email: 'admin@smartgen.lk',

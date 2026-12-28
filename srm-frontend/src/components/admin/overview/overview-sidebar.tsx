@@ -3,6 +3,7 @@
 import React from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
+import { useSelector } from 'react-redux';
 import {
   BarChart3,
   ChevronsLeft,
@@ -16,9 +17,11 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
+import type { RootState } from '@/store/store';
+import { getRolePermissions, type NavItemId } from '@/lib/auth/rbac';
 
 interface NavItem {
-  id: string;
+  id: NavItemId;
   label: string;
   href: string;
   icon: React.ComponentType<{ className?: string; strokeWidth?: number }>;
@@ -44,6 +47,12 @@ interface OverviewSidebarProps {
   activeNavId?: string;
 }
 
+function readRoleFromCookie(): string | undefined {
+  if (typeof document === 'undefined') return undefined;
+  const match = document.cookie.match(/(?:^|;\s*)user_role=([^;]+)/);
+  return match ? decodeURIComponent(match[1]) : undefined;
+}
+
 export const OverviewSidebar: React.FC<OverviewSidebarProps> = ({
   collapsed,
   onToggleCollapse,
@@ -51,6 +60,16 @@ export const OverviewSidebar: React.FC<OverviewSidebarProps> = ({
   onCloseMobile,
   activeNavId = 'dashboard',
 }) => {
+  const reduxRole = useSelector((state: RootState) => state.auth.user?.role);
+  const [cookieRole, setCookieRole] = React.useState<string | undefined>(undefined);
+
+  React.useEffect(() => {
+    setCookieRole(readRoleFromCookie());
+  }, []);
+
+  const perms = getRolePermissions(reduxRole || cookieRole || 'ADMIN');
+  const visibleNavItems = NAV_ITEMS.filter((item) => perms.navItems.includes(item.id));
+
   return (
     <>
       {/* Desktop Sidebar */}
@@ -84,9 +103,9 @@ export const OverviewSidebar: React.FC<OverviewSidebarProps> = ({
           </Link>
         </div>
 
-        {/* Navigation Links */}
+        {/* Navigation Links (RBAC filtered by role) */}
         <nav className="flex-1 space-y-1 overflow-y-auto px-3 pt-1">
-          {NAV_ITEMS.map((item) => {
+          {visibleNavItems.map((item) => {
             const Icon = item.icon;
             const isActive = item.id === activeNavId;
             return (
@@ -173,7 +192,7 @@ export const OverviewSidebar: React.FC<OverviewSidebarProps> = ({
         </div>
 
         <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-4">
-          {NAV_ITEMS.map((item) => {
+          {visibleNavItems.map((item) => {
             const Icon = item.icon;
             const isActive = item.id === activeNavId;
             return (

@@ -222,10 +222,10 @@ export default function ApprovedPage() {
             </ul>
           </div>
 
-          {/* Sign in button -> Onboarding */}
+          {/* Sign in button -> real Login screen */}
           <button
             type="button"
-            onClick={() => router.push('/onboarding')}
+            onClick={() => router.push('/login')}
             className="mt-5 flex h-[50px] w-full items-center justify-center rounded-[14px] bg-[#038593] text-[15px] font-semibold text-white shadow-[0_6px_16px_rgba(3,133,147,0.2)] transition-colors hover:bg-[#02717D]"
           >
             Sign in

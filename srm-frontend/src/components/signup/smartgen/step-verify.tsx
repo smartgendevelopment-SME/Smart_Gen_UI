@@ -11,6 +11,7 @@ import {
   Loader2,
   Mail,
   Package,
+  Phone,
   Shield,
   Wrench,
 } from 'lucide-react';
@@ -111,6 +112,7 @@ export function StepVerify({ onBackToAccount, onGoToRole, onVerified }: StepVeri
   const mounted = useIsMounted();
 
   const email = useRegisterStore((s) => s.createdEmail || s.email);
+  const phone = useRegisterStore((s) => s.phone);
   const userId = useRegisterStore((s) => s.createdUserId);
   const role = useRegisterStore((s) => s.role);
   const resendAvailableAt = useRegisterStore((s) => s.resendAvailableAt);
@@ -122,6 +124,13 @@ export function StepVerify({ onBackToAccount, onGoToRole, onVerified }: StepVeri
   const [isResending, setIsResending] = useState(false);
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [devOtp, setDevOtp] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      setDevOtp(window.sessionStorage.getItem('smartgen_dev_otp'));
+    }
+  }, [isResending]);
 
   const inputRefs = useRef<(HTMLInputElement | null)[]>([]);
 
@@ -312,18 +321,26 @@ export function StepVerify({ onBackToAccount, onGoToRole, onVerified }: StepVeri
 
       {/* Heading & Subtitle */}
       <h1 className="mt-4 text-center text-[28px] font-bold leading-[36px] tracking-[-0.015em] text-[#038593] sm:text-[32px] sm:leading-[40px]">
-        Verify your email
+        Verify your account
       </h1>
       <p className="mt-2 max-w-[330px] text-center text-[14.5px] leading-[22px] text-[#656062]">
-        Enter the 6-digit code we sent to the email below. It expires in 10 minutes.
+        Enter the 6-digit code we sent via SMS to your mobile number below. It expires in 10 minutes.
       </p>
 
-      {/* Email Pill + Change Action */}
-      <div className="mt-5 flex max-w-full items-center gap-3 rounded-[12px] bg-[#F2F1F1] px-4 py-2.5">
-        <span className="inline-flex min-w-0 items-center gap-2 text-[13.5px] font-medium text-[#374151]">
-          <Mail className="h-4 w-4 shrink-0 text-[#656062]" aria-hidden="true" />
-          <span className="truncate">{email}</span>
-        </span>
+      {/* Contact Pill + Change Action */}
+      <div className="mt-5 flex max-w-full flex-col items-center gap-1.5 rounded-[12px] bg-[#F2F1F1] px-4 py-2.5 sm:flex-row sm:gap-3">
+        <div className="flex min-w-0 flex-col items-center gap-1 sm:items-start">
+          {phone && (
+            <span className="inline-flex min-w-0 items-center gap-2 text-[13.5px] font-semibold text-[#038593]">
+              <Phone className="h-4 w-4 shrink-0 text-[#038593]" aria-hidden="true" />
+              <span className="truncate">+94 {phone.replace(/^\+?94\s?/, '')}</span>
+            </span>
+          )}
+          <span className="inline-flex min-w-0 items-center gap-2 text-[12.5px] font-medium text-[#4B5563]">
+            <Mail className="h-3.5 w-3.5 shrink-0 text-[#656062]" aria-hidden="true" />
+            <span className="truncate">{email}</span>
+          </span>
+        </div>
         <button
           type="button"
           onClick={onBackToAccount}
@@ -341,6 +358,11 @@ export function StepVerify({ onBackToAccount, onGoToRole, onVerified }: StepVeri
 
       {/* Verification Code Card */}
       <div className="mt-6 w-full rounded-[22px] border border-[#E2ECEE] bg-white p-5 shadow-[0_10px_28px_rgba(3,133,147,0.08)] sm:p-6">
+        {devOtp && (
+          <div className="mb-4 rounded-[12px] border border-[#CFE7E9] bg-[#EEF8F9] px-3.5 py-2.5 text-center text-[12px] text-[#038593]">
+            Dev verification code: <strong className="tracking-[0.14em]">{devOtp}</strong>
+          </div>
+        )}
         <form onSubmit={handleVerify} className="space-y-5">
           <div>
             <label className="mb-3 block text-[13px] font-semibold text-[#4B5563]">

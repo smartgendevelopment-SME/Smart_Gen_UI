@@ -41,14 +41,8 @@ import { OverviewSidebar } from './overview-sidebar';
 import { OverviewHeader } from './overview-header';
 import { ManageStocksModal } from './modals/manage-stocks-modal';
 import { ManageInvoicesModal } from './modals/manage-invoices-modal';
+import { useGetOverviewDashboardQuery } from '@/services/api/overviewApiSlice';
 import {
-  ATTENTION_ITEMS,
-  BRANCH_COMPARISON,
-  OVERVIEW_KPIS,
-  RECENT_ACTIVITY,
-  REPAIR_SNAPSHOT_SEGMENTS,
-  REVENUE_BY_RANGE,
-  TEAM_PERFORMANCE,
   formatLkr,
   type ActivityItem,
   type AttentionItem,
@@ -221,10 +215,121 @@ export const OverviewDashboard: React.FC = () => {
   const [invoicesModalOpen, setInvoicesModalOpen] = useState(false);
   const [branchModalOpen, setBranchModalOpen] = useState(false);
 
-  const revenueView = REVENUE_BY_RANGE[dateRange];
+  const { data: overviewRes } = useGetOverviewDashboardQuery({
+    range: dateRange,
+    branch: selectedBranch,
+  });
+  const overview = overviewRes?.data;
+
+  const greetingName = overview?.greetingName || 'Admin';
+  const totalAttention = overview?.totalAttention ?? 0;
+
+  const attentionItems: AttentionItem[] = useMemo(
+    () => [
+      {
+        id: 'registrations',
+        variant: 'registration',
+        title: 'Registration requests',
+        subtitle: 'Waiting for approval',
+        count: overview?.attention.pendingRegistrations ?? 0,
+        href: '/admin/users',
+      },
+      {
+        id: 'credit',
+        variant: 'credit',
+        title: 'Pending payments',
+        subtitle: 'Pending review',
+        count: overview?.attention.pendingPayments ?? 0,
+        href: '/admin/invoices',
+      },
+      {
+        id: 'stock',
+        variant: 'stock',
+        title: 'Stock alerts',
+        subtitle: 'Low or out of stock',
+        count: overview?.attention.stockAlerts ?? 0,
+        href: '/admin/inventory',
+      },
+      {
+        id: 'overdue',
+        variant: 'overdue',
+        title: 'Overdue jobs',
+        subtitle: 'Past promised date',
+        count: overview?.attention.overdueJobs ?? 0,
+        href: '/admin/repairs',
+      },
+    ],
+    [overview],
+  );
+
+  const overviewKpis: OverviewKpiItem[] = useMemo(
+    () => [
+      {
+        id: 'open-jobs',
+        label: 'Open jobs',
+        value: String(overview?.kpis.openJobs ?? 0),
+        delta: 'Active in queue',
+        tone: 'teal',
+        href: '/admin/repairs',
+        sparkline: [4, 6, 5, 8, 7, 9, overview?.kpis.openJobs ?? 0],
+      },
+      {
+        id: 'completed-today',
+        label: 'Completed today',
+        value: String(overview?.kpis.completedToday ?? 0),
+        delta: 'Updated live',
+        tone: 'teal',
+        href: '/admin/repairs',
+        sparkline: [2, 3, 2, 4, 3, 5, overview?.kpis.completedToday ?? 0],
+      },
+      {
+        id: 'revenue-today',
+        label: 'Revenue today',
+        value: formatLkr(overview?.kpis.revenueToday ?? 0),
+        delta: 'Collected today',
+        tone: 'teal',
+        href: '/admin/invoices',
+        sparkline: [120, 150, 140, 190, 180, 210, Math.round((overview?.kpis.revenueToday ?? 0) / 1000)],
+      },
+      {
+        id: 'low-stock',
+        label: 'Low-stock items',
+        value: String(overview?.kpis.lowStockCount ?? 0),
+        delta: `${overview?.kpis.outOfStockCount ?? 0} out of stock`,
+        tone: 'amber',
+        href: '/admin/inventory',
+        sparkline: [3, 4, 5, 4, 6, 5, overview?.kpis.lowStockCount ?? 0],
+      },
+    ],
+    [overview],
+  );
+
+  const revenueView = useMemo(
+    () => ({
+      total: formatLkr(overview?.revenueSummary.totalRevenue ?? 0),
+      delta: `Last ${dateRange === '30d' ? '30 days' : dateRange === '90d' ? '90 days' : '7 days'} · live`,
+      data: (overview?.revenueSummary.series ?? []).map((pt) => ({
+        day: pt.label,
+        jobs: pt.jobs,
+        revenue: pt.revenue,
+      })),
+    }),
+    [overview, dateRange],
+  );
+
+  const maxBranchJobs = useMemo(() => {
+    const list = overview?.branchComparison ?? [];
+    return Math.max(1, ...list.map((b) => b.jobs));
+  }, [overview]);
 
   const filteredBranches = useMemo(() => {
-    let list = BRANCH_COMPARISON;
+    let list = (overview?.branchComparison ?? []).map((b) => ({
+      name: b.name,
+      revenue: b.revenue,
+      jobs: b.jobs,
+      maxJobs: maxBranchJobs,
+      lowStock: b.lowStock,
+    }));
     if (selectedBranch !== 'All branches') {
       list = list.filter((b) => b.name === selectedBranch);
     }
@@ -233,17 +338,46 @@ export const OverviewDashboard: React.FC = () => {
       list = list.filter((b) => b.name.toLowerCase().includes(q));
     }
     return list;
-  }, [selectedBranch, searchQuery]);
+  }, [overview, maxBranchJobs, selectedBranch, searchQuery]);
 
-  const filteredActivity = useMemo(() => {
-    if (!searchQuery.trim()) return RECENT_ACTIVITY;
+  const repairSnapshotSegments = useMemo(
+    () => [
+      { name: 'Received', value: overview?.repairSnapshot.received ?? 0, color: '#038593' },
+      { name: 'In repair', value: overview?.repairSnapshot.inRepair ?? 0, color: '#02A9B7' },
+      { name: 'Ready', value: overview?.repairSnapshot.readyToTake ?? 0, color: '#EA9127' },
+      { name: 'Completed', value: overview?.repairSnapshot.completed ?? 0, color: '#89D0D6' },
+    ],
+    [overview],
+  );
+
+  const teamPerformance = useMemo(
+    () =>
+      (overview?.teamPerformance ?? []).map((m) => ({
+        initials: m.initials,
+        name: m.name,
+        jobs: m.jobsCompleted,
+        rework: m.reworkRate,
+        reworkTone: (m.reworkRate >= 4 ? 'amber' : 'teal') as 'amber' | 'teal',
+      })),
+    [overview],
+  );
+
+  const filteredActivity: ActivityItem[] = useMemo(() => {
+    const list = (overview?.recentActivity ?? []).map((a) => ({
+      id: a.id,
+      variant: a.variant,
+      title: a.title,
+      subtitle: `${a.module} · ${a.branch}`,
+      time: a.timeAgo,
+    }));
+    if (!searchQuery.trim()) return list;
     const q = searchQuery.toLowerCase();
-    return RECENT_ACTIVITY.filter(
+    return list.filter(
       (a) =>
         a.title.toLowerCase().includes(q) ||
         a.subtitle.toLowerCase().includes(q),
     );
-  }, [searchQuery]);
+  }, [overview, searchQuery]);
 
   return (
     <div className="min-h-screen w-full bg-[#F8FBFC]">
@@ -344,10 +478,10 @@ export const OverviewDashboard: React.FC = () => {
                   {/* Desktop sun/gear above greeting */}
                   <SunGearIcon className="mb-3 hidden h-10 w-10 lg:block" />
                   <h2 className="text-[24px] font-bold leading-tight tracking-[-0.02em] sm:text-[28px] lg:text-[30px]">
-                    Good morning, Nimal
+                    Good morning, {greetingName}
                   </h2>
                   <p className="mt-1.5 text-[13.5px] font-normal text-[#E1F4F5] sm:text-[14.5px]">
-                    12 items need your attention today
+                    {totalAttention} {totalAttention === 1 ? 'item needs' : 'items need'} your attention today
                   </p>
                 </div>
 
@@ -375,7 +509,7 @@ export const OverviewDashboard: React.FC = () => {
                     Needs your attention
                   </h3>
                   <ul className="mt-3 divide-y divide-[#F0F4F5]">
-                    {ATTENTION_ITEMS.map((item) => (
+                    {attentionItems.map((item) => (
                       <li key={item.id}>
                         <Link
                           href={item.href}
@@ -429,7 +563,7 @@ export const OverviewDashboard: React.FC = () => {
 
             {/* ── KPI Cards (Mobile: horizontal scroll above actions; Desktop: below actions) ── */}
             <div className="flex gap-3 overflow-x-auto pb-1 lg:hidden">
-              {OVERVIEW_KPIS.map((item) => (
+              {overviewKpis.map((item) => (
                 <KpiCard key={item.id} item={item} />
               ))}
             </div>
@@ -481,7 +615,7 @@ export const OverviewDashboard: React.FC = () => {
                 Needs your attention
               </h3>
               <ul className="mt-3 divide-y divide-[#F0F4F5]">
-                {ATTENTION_ITEMS.map((item) => (
+                {attentionItems.map((item) => (
                   <li key={item.id}>
                     <Link
                       href={item.href}
@@ -532,7 +666,7 @@ export const OverviewDashboard: React.FC = () => {
 
             {/* ── Desktop KPI Cards Grid ── */}
             <div className="hidden grid-cols-4 gap-4 lg:grid">
-              {OVERVIEW_KPIS.map((item) => (
+              {overviewKpis.map((item) => (
                 <KpiCard key={item.id} item={item} />
               ))}
             </div>
@@ -788,7 +922,7 @@ export const OverviewDashboard: React.FC = () => {
                     </span>
                     <span className="inline-flex items-center gap-1 rounded-full bg-[#FDECEC] px-2.5 py-1 text-[11px] font-bold text-[#DC2626]">
                       <AlertCircle className="h-3 w-3" strokeWidth={2.5} aria-hidden="true" />
-                      Overdue 4
+                      Overdue {overview?.repairSnapshot.overdue ?? 0}
                     </span>
                   </div>
 
@@ -805,7 +939,7 @@ export const OverviewDashboard: React.FC = () => {
                       <ResponsiveContainer width="100%" height="100%">
                         <PieChart>
                           <Pie
-                            data={REPAIR_SNAPSHOT_SEGMENTS}
+                            data={repairSnapshotSegments}
                             dataKey="value"
                             nameKey="name"
                             cx="50%"
@@ -815,7 +949,7 @@ export const OverviewDashboard: React.FC = () => {
                             paddingAngle={1.5}
                             stroke="none"
                           >
-                            {REPAIR_SNAPSHOT_SEGMENTS.map((seg) => (
+                            {repairSnapshotSegments.map((seg) => (
                               <Cell key={seg.name} fill={seg.color} />
                             ))}
                           </Pie>
@@ -823,13 +957,13 @@ export const OverviewDashboard: React.FC = () => {
                         </PieChart>
                       </ResponsiveContainer>
                       <span className="pointer-events-none absolute inset-0 flex items-center justify-center text-[24px] font-bold text-[#038593]">
-                        86
+                        {overview?.repairSnapshot.total ?? 0}
                       </span>
                     </div>
 
                     {/* Legend */}
                     <ul className="space-y-2 text-[12.5px] text-[#4B5563]">
-                      {REPAIR_SNAPSHOT_SEGMENTS.map((seg) => (
+                      {repairSnapshotSegments.map((seg) => (
                         <li key={seg.name} className="flex items-center gap-2">
                           <span
                             className="h-2.5 w-2.5 shrink-0 rounded-full"
@@ -845,7 +979,7 @@ export const OverviewDashboard: React.FC = () => {
 
                   <p className="mt-4 text-[12.5px] text-[#6B7280]">
                     Avg turnaround{' '}
-                    <span className="font-bold text-[#038593]">2.1 days</span>
+                    <span className="font-bold text-[#038593]">{overview?.repairSnapshot.avgTurnaroundDays ?? 2.1} days</span>
                   </p>
                 </div>
 
@@ -878,27 +1012,27 @@ export const OverviewDashboard: React.FC = () => {
 
                   <p className="mt-3 text-[11.5px] text-[#6B7280]">Stock value</p>
                   <p className="mt-0.5 text-[21px] font-bold tracking-[-0.02em] text-[#038593] xl:text-[23px]">
-                    LKR 12,450,000.00
+                    {formatLkr(overview?.inventorySnapshot.stockValue ?? 0)}
                   </p>
 
                   <ul className="mt-4 space-y-2.5 text-[12.5px] text-[#4B5563]">
                     <li className="flex items-center justify-between">
                       <span>Low stock</span>
                       <span className="inline-flex h-5 min-w-[22px] items-center justify-center rounded-full bg-[#FDF1E0] px-1.5 text-[11px] font-bold text-[#B45309]">
-                        9
+                        {overview?.inventorySnapshot.lowStock ?? 0}
                       </span>
                     </li>
                     <li className="flex items-center justify-between">
                       <span>Out of stock</span>
                       <span className="inline-flex items-center gap-1 rounded-full bg-[#FDECEC] px-2 py-0.5 text-[11px] font-bold text-[#DC2626]">
                         <AlertCircle className="h-3 w-3" strokeWidth={2.5} aria-hidden="true" />
-                        2
+                        {overview?.inventorySnapshot.outOfStock ?? 0}
                       </span>
                     </li>
                     <li className="flex items-center justify-between">
                       <span>Transfers in transit</span>
                       <span className="inline-flex h-5 min-w-[22px] items-center justify-center rounded-full bg-[#EEF2F3] px-1.5 text-[11px] font-bold text-[#4B5563]">
-                        3
+                        {overview?.inventorySnapshot.inTransit ?? 0}
                       </span>
                     </li>
                   </ul>
@@ -930,7 +1064,7 @@ export const OverviewDashboard: React.FC = () => {
                   </p>
 
                   <ul className="mt-4 space-y-3.5">
-                    {TEAM_PERFORMANCE.map((member) => (
+                    {teamPerformance.map((member) => (
                       <li key={member.name} className="flex items-center justify-between gap-3">
                         <div className="flex min-w-0 items-center gap-3">
                           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#D9EFF1] text-[12px] font-bold text-[#038593]">

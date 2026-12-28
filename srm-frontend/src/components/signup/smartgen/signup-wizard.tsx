@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { toast } from 'sonner';
 import { useIsMounted } from '@/hooks/useIsMounted';
 import {
   buildStepQuery,
@@ -10,7 +11,9 @@ import {
   resolveWizardStep,
   type RegistrationStepNumber,
 } from '@/lib/auth/registerWizardState';
+import { generateIdempotencyKey } from '@/lib/auth/registerService';
 import { clearRegisterDraft, useRegisterStore } from '@/store/registration/registerStore';
+import { PENDING_APPROVAL_KEY } from '@/lib/auth/signInService';
 import { RegisterLayout } from './register-layout';
 import { StepRole } from './step-role';
 import { StepAccount } from './step-account';
@@ -33,12 +36,42 @@ export function SmartGenSignupWizard() {
   const syncInviteFromUrl = useRegisterStore((s) => s.syncInviteFromUrl);
 
   const [branchData, setBranchData] = useState<StepBranchData>({
-    companyCode: 'SG-4K7M-2Q9X',
-    companyName: 'Lanka Care Group',
-    companyInitials: 'LK',
-    selectedBranchIds: ['colombo', 'kandy'],
-    primaryBranchId: 'colombo',
+    companyCode: 'SG-MAIN',
+    companyName: 'SmartGen Lanka',
+    companyInitials: 'SG',
+    selectedBranchIds: ['smartgen-shop-main'],
+    primaryBranchId: 'smartgen-shop-main',
   });
+
+  const [realCompanyId, setRealCompanyId] = useState<string>('smartgen-tenant-main');
+  const [referenceCode, setReferenceCode] = useState<string>('SG-REG-PENDING');
+
+  // Hydrate real company & branches from Smart_Gen_API when entering Step 4+
+  useEffect(() => {
+    if (!mounted || typeof window === 'undefined') return;
+    const storedCompanyId = window.sessionStorage.getItem('smartgen_company_id');
+    if (storedCompanyId) setRealCompanyId(storedCompanyId);
+
+    const apiBase = (process.env.NEXT_PUBLIC_API_URL || '').trim().replace(/\/+$/, '');
+    if (!apiBase) return;
+
+    fetch(`${apiBase}/v1/register/company?code=${encodeURIComponent(branchData.companyCode)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!data?.success || !data.company) return;
+        setRealCompanyId(data.company.id);
+        const firstBranchId = data.branches?.[0]?.id;
+        setBranchData((prev) => ({
+          ...prev,
+          companyName: data.company.name,
+          companyInitials: data.company.initials || 'SG',
+          ...(firstBranchId && prev.selectedBranchIds.length === 0
+            ? { selectedBranchIds: [firstBranchId], primaryBranchId: firstBranchId }
+            : {}),
+        }));
+      })
+      .catch(() => undefined);
+  }, [mounted, branchData.companyCode]);
 
   const [detailsData, setDetailsData] = useState<StepDetailsData>({
     jobTitle: '',
@@ -51,6 +84,18 @@ export function SmartGenSignupWizard() {
 
   const rawSearch = searchParams.toString();
   const requestedStep = parseWizardStepParam(searchParams.get('step'));
+
+  // Block duplicate signups: once a registration request is submitted and pending,
+  // redirect directly to /pending-approval until the administrator approves it.
+  useEffect(() => {
+    if (!mounted || typeof window === 'undefined') return;
+    if (requestedStep === 7) return;
+    const pendingRaw = window.sessionStorage.getItem(PENDING_APPROVAL_KEY);
+    const pendingFlag = window.localStorage.getItem('smartgen_pending_registration_status');
+    if (pendingRaw || pendingFlag === 'PENDING') {
+      router.replace('/pending-approval');
+    }
+  }, [mounted, requestedStep, router]);
 
   // Extract invite/code/token once from URL and immediately strip them from browser URL
   useEffect(() => {
@@ -139,6 +184,7 @@ export function SmartGenSignupWizard() {
       {activeStep === 5 && (
         <StepDetails
           role={role}
+          companyId={realCompanyId}
           companyName={branchData.companyName}
           primaryBranchId={branchData.primaryBranchId}
           value={detailsData}
@@ -158,7 +204,79 @@ export function SmartGenSignupWizard() {
           detailsData={detailsData}
           onEditStep={(target) => goToStep(target)}
           onBack={() => goToStep(5)}
-          onSubmit={() => goToStep(7)}
+          onSubmit={async () => {
+            const apiBase = (process.env.NEXT_PUBLIC_API_URL || '').trim().replace(/\/+$/, '');
+            const regToken =
+              typeof window !== 'undefined'
+                ? window.sessionStorage.getItem('smartgen_registration_token')
+                : null;
+
+            if (!apiBase || !regToken) {
+              toast.error('Your registration session expired. Please verify your email again.');
+              goToStep(2);
+              return;
+            }
+
+            try {
+              const normalizedRole =
+                role === 'ADMIN' || role === 'MANAGER' || role === 'FRONT_DESK' || role === 'TECHNICIAN'
+                  ? role
+                  : 'TECHNICIAN';
+
+              const res = await fetch(`${apiBase}/v1/register/request`, {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  Accept: 'application/json',
+                  Authorization: `Bearer ${regToken}`,
+                  'Idempotency-Key': generateIdempotencyKey(),
+                },
+                body: JSON.stringify({
+                  role: normalizedRole,
+                  company_id: realCompanyId,
+                  branch_id: branchData.primaryBranchId,
+                  job_title: detailsData.jobTitle.trim() || `${normalizedRole.replace('_', ' ')} Officer`,
+                  employee_id: detailsData.employeeId.trim() || null,
+                  approver: detailsData.managerId || null,
+                  note_to_admin: detailsData.noteToAdmin.trim() || null,
+                  preferred_language: detailsData.preferredLanguage,
+                  pos_enabled: normalizedRole === 'FRONT_DESK' ? detailsData.handlePos : false,
+                  invite_token: inviteCode?.trim() || null,
+                }),
+              });
+
+              const payload = (await res.json().catch(() => ({}))) as {
+                request_id?: string;
+                message?: string;
+              };
+
+              if (!res.ok) {
+                toast.error(payload?.message || 'Could not submit registration request.');
+                return;
+              }
+
+              const reqId = payload?.request_id || 'SG-REG-SUBMITTED';
+              setReferenceCode(reqId);
+
+              if (typeof window !== 'undefined') {
+                window.sessionStorage.setItem(
+                  PENDING_APPROVAL_KEY,
+                  JSON.stringify({
+                    email,
+                    fullName,
+                    branchName: branchData.companyName,
+                    role: normalizedRole,
+                  }),
+                );
+                window.localStorage.setItem('smartgen_pending_registration_status', 'PENDING');
+              }
+
+              toast.success('Registration request submitted for admin approval!');
+              goToStep(7);
+            } catch {
+              toast.error('Network error while submitting your request. Please try again.');
+            }
+          }}
         />
       )}
       {activeStep === 7 && (
@@ -168,6 +286,7 @@ export function SmartGenSignupWizard() {
           email={email}
           companyName={branchData.companyName}
           primaryBranchId={branchData.primaryBranchId}
+          referenceCode={referenceCode}
         />
       )}
     </RegisterLayout>

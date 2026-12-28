@@ -390,6 +390,24 @@ export async function createAccount(
       (typeof dataObj?.id === 'string' && dataObj.id) ||
       null;
 
+    const regToken =
+      (typeof payload?.registration_token === 'string' && payload.registration_token) ||
+      (typeof dataObj?.registration_token === 'string' && dataObj.registration_token) ||
+      null;
+    const companyId =
+      (typeof payload?.company_id === 'string' && payload.company_id) ||
+      (typeof dataObj?.company_id === 'string' && dataObj.company_id) ||
+      null;
+    const devOtp =
+      typeof payload?.dev_verification_code === 'string' ? payload.dev_verification_code : null;
+
+    if (typeof window !== 'undefined') {
+      if (regToken) window.sessionStorage.setItem('smartgen_registration_token', regToken);
+      if (companyId) window.sessionStorage.setItem('smartgen_company_id', companyId);
+      if (devOtp) window.sessionStorage.setItem('smartgen_dev_otp', devOtp);
+      else window.sessionStorage.removeItem('smartgen_dev_otp');
+    }
+
     return {
       outcome: 'CREATED',
       email,
@@ -686,6 +704,21 @@ export async function verifyEmailCode(
       (typeof dataObj?.registration_token === 'string' && dataObj.registration_token) ||
       (typeof dataObj?.registrationToken === 'string' && dataObj.registrationToken) ||
       null;
+
+    const companyId =
+      (typeof payload?.company_id === 'string' && payload.company_id) ||
+      (typeof dataObj?.company_id === 'string' && dataObj.company_id) ||
+      null;
+
+    if (typeof window !== 'undefined') {
+      if (registrationToken) {
+        window.sessionStorage.setItem('smartgen_registration_token', registrationToken);
+      }
+      if (companyId) {
+        window.sessionStorage.setItem('smartgen_company_id', companyId);
+      }
+      window.sessionStorage.removeItem('smartgen_dev_otp');
+    }
 
     return {
       ok: true,

@@ -7,7 +7,12 @@ export const apiSlice = createApi({
   baseQuery: fetchBaseQuery({
     baseUrl: API_URL,
     prepareHeaders: (headers, { getState }) => {
-      const token = (getState() as any).auth.token;
+      let token = (getState() as any).auth.token as string | null;
+      if (!token && typeof window !== 'undefined') {
+        token =
+          window.localStorage.getItem('auth_token') ||
+          window.sessionStorage.getItem('auth_token');
+      }
       if (token) {
         headers.set('authorization', `Bearer ${token}`);
       }
