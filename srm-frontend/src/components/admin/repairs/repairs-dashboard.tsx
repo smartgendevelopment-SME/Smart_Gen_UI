@@ -214,14 +214,13 @@ export const RepairsDashboard: React.FC = () => {
             {/* Action Buttons + Date Range */}
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
-                <button
-                  type="button"
-                  onClick={() => toast.info('New repair job intake ready')}
+                <Link
+                  href="/admin/repairs/new"
                   className="inline-flex h-[42px] items-center justify-center gap-1.5 rounded-full bg-[#038593] px-5 text-[13px] font-semibold text-white shadow-[0_4px_12px_rgba(3,133,147,0.2)] hover:bg-[#02717D]"
                 >
                   <Plus className="h-4 w-4" strokeWidth={2.4} />
                   <span>New job</span>
-                </button>
+                </Link>
 
                 <div className="grid grid-cols-2 gap-2.5 sm:flex">
                   <button

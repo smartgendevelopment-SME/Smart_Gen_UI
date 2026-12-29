@@ -571,7 +571,7 @@ export const OverviewDashboard: React.FC = () => {
             {/* ── Quick Actions Row ── */}
             <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4 lg:gap-4">
               <Link
-                href="/admin/repairs"
+                href="/admin/repairs/new"
                 className="flex h-[44px] items-center justify-center gap-2 rounded-full border border-[#DDE7E9] bg-white px-4 text-[13px] font-semibold text-[#038593] shadow-[0_1px_4px_rgba(3,133,147,0.04)] transition-colors hover:border-[#02A9B7] hover:bg-[#F3FAFA]"
               >
                 <Plus className="h-4 w-4" strokeWidth={2.4} aria-hidden="true" />
