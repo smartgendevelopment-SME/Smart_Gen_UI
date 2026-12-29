@@ -12,21 +12,22 @@ import {
   User,
 } from 'lucide-react';
 import {
-  TECHNICIANS,
   formatLkrExact,
   formatPromisedLabel,
   type JobStep,
   type NewJobDraft,
+  type TechnicianOption,
 } from './new-job-types';
 
 interface StepReviewProps {
   draft: NewJobDraft;
+  technicians: TechnicianOption[];
   onJumpToStep: (step: JobStep) => void;
 }
 
-export const StepReview: React.FC<StepReviewProps> = ({ draft, onJumpToStep }) => {
+export const StepReview: React.FC<StepReviewProps> = ({ draft, technicians, onJumpToStep }) => {
   const balanceDue = Math.max(0, draft.quotedPrice - draft.advancePayment);
-  const tech = TECHNICIANS.find((t) => t.id === draft.technicianId);
+  const tech = technicians.find((t) => t.id === draft.technicianId);
   const isSigned = Boolean(draft.signatureDataUrl || draft.typedSignature.trim());
 
   const conditionParts: string[] = [];

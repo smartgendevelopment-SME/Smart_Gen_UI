@@ -12,15 +12,16 @@ import {
 } from 'lucide-react';
 import {
   PRICE_LIST,
-  TECHNICIANS,
   formatLkrExact,
   type NewJobDraft,
   type PaymentMethodOption,
   type PriorityOption,
+  type TechnicianOption,
 } from './new-job-types';
 
 interface StepQuoteProps {
   draft: NewJobDraft;
+  technicians: TechnicianOption[];
   onChange: (patch: Partial<NewJobDraft>) => void;
   onEditCustomer: () => void;
   errors: { advance?: string; promisedDate?: string };
@@ -34,6 +35,7 @@ function addDaysIso(days: number): string {
 
 export const StepQuote: React.FC<StepQuoteProps> = ({
   draft,
+  technicians,
   onChange,
   onEditCustomer,
   errors,
@@ -340,7 +342,7 @@ export const StepQuote: React.FC<StepQuoteProps> = ({
             />
           </button>
 
-          {TECHNICIANS.map((tech) => {
+          {technicians.map((tech) => {
             const active = draft.technicianId === tech.id;
             return (
               <button
