@@ -24,14 +24,17 @@ import { OverviewSidebar } from '@/components/admin/overview/overview-sidebar';
 import {
   JOB_DRAFT_STORAGE_KEY,
   STEP_LABELS,
-  TECHNICIANS,
   createInitialJobDraft,
   formatLkrExact,
   formatPromisedLabel,
-  generateJobId,
+  type IntakeCustomer,
   type JobStep,
   type NewJobDraft,
 } from './new-job-types';
+import {
+  useCreateIntakeJobMutation,
+  useGetIntakeMetaQuery,
+} from '@/services/api/repairIntakeApiSlice';
 import { StepCustomer } from './step-customer';
 import { StepDevice } from './step-device';
 import { StepFault } from './step-fault';
@@ -159,23 +162,72 @@ export const NewJobWizard: React.FC = () => {
     }
   };
 
+  const { data: metaRes, isLoading: isMetaLoading, refetch: refetchMeta } = useGetIntakeMetaQuery({
+    branch: draft.branch,
+  });
+  const [createJobApi] = useCreateIntakeJobMutation();
+
+  const liveCustomers: IntakeCustomer[] = metaRes?.data.customers ?? [];
+  const liveTechnicians = metaRes?.data.technicians ?? [];
+  const liveBranches = metaRes?.data.branches ?? ['Colombo'];
+
   const handleCreateJob = async () => {
     setIsCreating(true);
-    await new Promise((r) => setTimeout(r, 450));
-    const newId = generateJobId(draft.branch);
-    setDraft((prev) => ({
-      ...prev,
-      createdJobId: newId,
-      createdAt: new Date().toISOString(),
-    }));
     try {
-      window.localStorage.removeItem(JOB_DRAFT_STORAGE_KEY);
-    } catch {
-      // Ignore
+      const res = await createJobApi({
+        branch: draft.branch,
+        customerId: draft.customer?.id,
+        deviceType: draft.deviceType,
+        brand: draft.brand,
+        model: draft.model,
+        imei: draft.imei,
+        imei2: draft.imei2,
+        noImeiFound: draft.noImeiFound,
+        colour: draft.colour,
+        accessories: draft.accessories,
+        screenLock: draft.screenLock,
+        commonFaults: draft.commonFaults,
+        faultDescription: draft.faultDescription,
+        condition: draft.condition as unknown as Record<string, string | null>,
+        photos: draft.photos.map((p) => ({ name: p.name, dataUrl: p.dataUrl })),
+        photosDeclined: draft.photosDeclined,
+        customerNotes: draft.customerNotes,
+        quotedPrice: draft.quotedPrice,
+        advancePayment: draft.advancePayment,
+        paymentMethod: draft.paymentMethod,
+        paymentReference: draft.paymentReference,
+        promisedDate: draft.promisedDate,
+        promisedTime: draft.promisedTime,
+        priority: draft.priority,
+        technicianId: draft.technicianId,
+        internalNote: draft.internalNote,
+        secureNote: draft.secureNote,
+        signatureDataUrl: draft.signatureDataUrl,
+        typedSignature: draft.typedSignature,
+        termsAccepted: draft.termsAccepted,
+        customerAbsent: draft.customerAbsent,
+        signedAt: draft.signedAt,
+      }).unwrap();
+
+      const newRef = res.data.reference;
+      setDraft((prev) => ({
+        ...prev,
+        createdJobId: newRef,
+        createdAt: res.data.createdAt,
+      }));
+      try {
+        window.localStorage.removeItem(JOB_DRAFT_STORAGE_KEY);
+      } catch {
+        // Ignore
+      }
+      setStep(7);
+      toast.success(`Repair job ${newRef} saved to database`);
+    } catch (err: unknown) {
+      const apiErr = err as { data?: { message?: string } };
+      toast.error(apiErr?.data?.message || 'Failed to create repair job. Please try again.');
+    } finally {
+      setIsCreating(false);
     }
-    setIsCreating(false);
-    setStep(7);
-    toast.success(`Repair job ${newId} created`);
   };
 
   const handleCreateAnother = () => {
@@ -189,7 +241,7 @@ export const NewJobWizard: React.FC = () => {
     setStep(1);
   };
 
-  const activeTech = TECHNICIANS.find((t) => t.id === draft.technicianId);
+  const activeTech = liveTechnicians.find((t) => t.id === draft.technicianId);
   const balanceDue = Math.max(0, draft.quotedPrice - draft.advancePayment);
   const isSigned = Boolean(draft.signatureDataUrl || draft.typedSignature.trim());
   const currentStepLabel =
@@ -240,10 +292,18 @@ export const NewJobWizard: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-2">
-            <span className="hidden items-center gap-1.5 rounded-full border border-[#DCE6E8] bg-white px-3 py-1 text-[12px] font-semibold text-[#038593] sm:inline-flex">
-              <MapPin className="h-3.5 w-3.5" />
-              {draft.branch}
-            </span>
+            <select
+              value={draft.branch}
+              onChange={(e) => updateDraft({ branch: e.target.value })}
+              aria-label="Select branch"
+              className="hidden h-[30px] rounded-full border border-[#DCE6E8] bg-white px-3 text-[12px] font-semibold text-[#038593] focus:outline-none sm:inline-flex"
+            >
+              {liveBranches.map((b) => (
+                <option key={b} value={b}>
+                  {b}
+                </option>
+              ))}
+            </select>
             {step < 7 && (
               <span className="inline-flex items-center gap-1.5 rounded-full bg-[#EEF2F3] px-3 py-1 text-[12px] font-semibold text-[#4B5563]">
                 {savedNotice === 'Saved' && <Check className="h-3 w-3 text-[#038593]" />}
@@ -258,6 +318,7 @@ export const NewJobWizard: React.FC = () => {
             {step === 7 && draft.createdJobId ? (
               <StepCreated
                 draft={draft}
+                technicians={liveTechnicians}
                 jobId={draft.createdJobId}
                 onCreateAnother={handleCreateAnother}
               />
@@ -327,10 +388,16 @@ export const NewJobWizard: React.FC = () => {
 
                         {step === 1 && (
                           <StepCustomer
+                            customers={liveCustomers}
+                            isLoading={isMetaLoading}
+                            branch={draft.branch}
                             selectedCustomer={draft.customer}
                             onSelectCustomer={(customer) => {
                               updateDraft({ customer });
                               setStep1Error(undefined);
+                            }}
+                            onCustomerCreated={() => {
+                              refetchMeta();
                             }}
                             error={step1Error}
                           />
@@ -357,6 +424,7 @@ export const NewJobWizard: React.FC = () => {
                         {step === 4 && (
                           <StepQuote
                             draft={draft}
+                            technicians={liveTechnicians}
                             onChange={updateDraft}
                             onEditCustomer={() => setStep(1)}
                             errors={step4Errors}
@@ -375,6 +443,7 @@ export const NewJobWizard: React.FC = () => {
                         {step === 6 && (
                           <StepReview
                             draft={draft}
+                            technicians={liveTechnicians}
                             onJumpToStep={(target) => setStep(target)}
                           />
                         )}

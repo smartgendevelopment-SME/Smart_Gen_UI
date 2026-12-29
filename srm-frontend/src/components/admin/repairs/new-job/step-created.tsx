@@ -23,14 +23,16 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
-  TECHNICIANS,
   formatLkrCompact,
   formatPromisedLabel,
   type NewJobDraft,
+  type TechnicianOption,
 } from './new-job-types';
+import { useDeleteIntakeJobMutation } from '@/services/api/repairIntakeApiSlice';
 
 interface StepCreatedProps {
   draft: NewJobDraft;
+  technicians: TechnicianOption[];
   jobId: string;
   onCreateAnother: () => void;
 }
@@ -69,12 +71,25 @@ function JobQrSvg({ seed }: { seed: string }) {
 
 export const StepCreated: React.FC<StepCreatedProps> = ({
   draft,
+  technicians,
   jobId,
   onCreateAnother,
 }) => {
   const [slipModalOpen, setSlipModalOpen] = useState(false);
+  const [deleteJobApi, { isLoading: isDeleting }] = useDeleteIntakeJobMutation();
 
-  const tech = TECHNICIANS.find((t) => t.id === draft.technicianId);
+  const tech = technicians.find((t) => t.id === draft.technicianId);
+
+  const handleDeleteJob = async () => {
+    try {
+      await deleteJobApi(jobId).unwrap();
+      toast.success(`Deleted repair job ${jobId}`);
+      onCreateAnother();
+    } catch (err: unknown) {
+      const apiErr = err as { data?: { message?: string } };
+      toast.error(apiErr?.data?.message || `Failed to delete ${jobId}`);
+    }
+  };
   const isSigned = Boolean(draft.signatureDataUrl || draft.typedSignature.trim());
   const jobUrl =
     typeof window !== 'undefined'
@@ -360,6 +375,15 @@ export const StepCreated: React.FC<StepCreatedProps> = ({
         <Link href="/admin/dashboard" className="hover:underline">
           Back to Overview
         </Link>
+
+        <button
+          type="button"
+          disabled={isDeleting}
+          onClick={handleDeleteJob}
+          className="text-[#DC2626] hover:underline disabled:opacity-60"
+        >
+          {isDeleting ? 'Deleting...' : 'Delete job'}
+        </button>
       </div>
 
       {/* Printable Job Slip Modal */}

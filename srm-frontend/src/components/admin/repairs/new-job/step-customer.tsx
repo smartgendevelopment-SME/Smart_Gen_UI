@@ -4,30 +4,39 @@ import React, { useMemo, useState } from 'react';
 import {
   AlertCircle,
   ChevronRight,
+  Loader2,
   Plus,
   Search,
   UserPlus,
   X,
 } from 'lucide-react';
+import { toast } from 'sonner';
+import { useCreateIntakeCustomerMutation } from '@/services/api/repairIntakeApiSlice';
 import {
-  MOCK_CUSTOMERS,
-  maskPhone,
   type IntakeCustomer,
 } from './new-job-types';
 
 interface StepCustomerProps {
+  customers: IntakeCustomer[];
+  isLoading?: boolean;
+  branch?: string;
   selectedCustomer: IntakeCustomer | null;
   onSelectCustomer: (customer: IntakeCustomer) => void;
+  onCustomerCreated?: (customer: IntakeCustomer) => void;
   error?: string;
 }
 
 export const StepCustomer: React.FC<StepCustomerProps> = ({
+  customers,
+  isLoading = false,
+  branch,
   selectedCustomer,
   onSelectCustomer,
+  onCustomerCreated,
   error,
 }) => {
   const [query, setQuery] = useState('');
-  const [customers, setCustomers] = useState<IntakeCustomer[]>(MOCK_CUSTOMERS);
+  const [createCustomerApi, { isLoading: isSavingCustomer }] = useCreateIntakeCustomerMutation();
   const [showAddForm, setShowAddForm] = useState(false);
 
   const [newName, setNewName] = useState('');
@@ -47,7 +56,7 @@ export const StepCustomer: React.FC<StepCustomerProps> = ({
     );
   }, [customers, query]);
 
-  const handleCreateCustomer = (e: React.FormEvent) => {
+  const handleCreateCustomer = async (e: React.FormEvent) => {
     e.preventDefault();
     const errs: { name?: string; phone?: string; email?: string } = {};
     if (newName.trim().length < 2) errs.name = 'Enter the customer full name.';
@@ -59,32 +68,28 @@ export const StepCustomer: React.FC<StepCustomerProps> = ({
     setFormErrors(errs);
     if (Object.keys(errs).length > 0) return;
 
-    const initials =
-      newName
-        .trim()
-        .split(/\s+/)
-        .slice(0, 2)
-        .map((p) => p[0]?.toUpperCase() || '')
-        .join('') || 'CU';
+    try {
+      const res = await createCustomerApi({
+        name: newName.trim(),
+        phone: newPhone.trim(),
+        email: newEmail.trim() || undefined,
+        branch,
+        sendUpdatesByEmail: Boolean(newEmail.trim()) && sendUpdates,
+      }).unwrap();
 
-    const created: IntakeCustomer = {
-      id: `cust-new-${Date.now()}`,
-      name: newName.trim(),
-      initials,
-      phone: newPhone.trim(),
-      maskedPhone: maskPhone(newPhone),
-      email: newEmail.trim() || undefined,
-      sendUpdatesByEmail: Boolean(newEmail.trim()) && sendUpdates,
-      jobsCount: 0,
-    };
-
-    setCustomers((prev) => [created, ...prev]);
-    onSelectCustomer(created);
-    setShowAddForm(false);
-    setNewName('');
-    setNewPhone('');
-    setNewEmail('');
-    setFormErrors({});
+      const created = res.data;
+      onCustomerCreated?.(created);
+      onSelectCustomer(created);
+      setShowAddForm(false);
+      setNewName('');
+      setNewPhone('');
+      setNewEmail('');
+      setFormErrors({});
+      toast.success(`Customer ${created.name} saved to database`);
+    } catch (err: unknown) {
+      const apiErr = err as { data?: { message?: string } };
+      toast.error(apiErr?.data?.message || 'Could not create customer.');
+    }
   };
 
   return (
@@ -138,7 +143,12 @@ export const StepCustomer: React.FC<StepCustomerProps> = ({
       {/* Matching Customer Cards */}
       {!showAddForm && (
         <div className="mt-4 space-y-2.5">
-          {filtered.length === 0 ? (
+          {isLoading ? (
+            <div className="flex items-center justify-center gap-2 rounded-[14px] border border-[#E2ECEE] bg-[#F8FBFC] px-4 py-6 text-[13px] text-[#6B7280]">
+              <Loader2 className="h-4 w-4 animate-spin text-[#038593]" />
+              <span>Loading customers from database...</span>
+            </div>
+          ) : filtered.length === 0 ? (
             <div className="rounded-[14px] border border-dashed border-[#CFE0E2] bg-[#F8FBFC] px-4 py-6 text-center">
               <p className="text-[13.5px] font-medium text-[#4B5563]">
                 No customer matched &ldquo;{query}&rdquo;
@@ -305,10 +315,20 @@ export const StepCustomer: React.FC<StepCustomerProps> = ({
           <div className="flex justify-end">
             <button
               type="submit"
-              className="inline-flex h-[38px] items-center gap-1.5 rounded-[10px] bg-[#038593] px-4 text-[13px] font-semibold text-white hover:bg-[#02717D]"
+              disabled={isSavingCustomer}
+              className="inline-flex h-[38px] items-center gap-1.5 rounded-[10px] bg-[#038593] px-4 text-[13px] font-semibold text-white hover:bg-[#02717D] disabled:opacity-65"
             >
-              <Plus className="h-3.5 w-3.5" />
-              <span>Save &amp; select customer</span>
+              {isSavingCustomer ? (
+                <>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  <span>Saving...</span>
+                </>
+              ) : (
+                <>
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>Save &amp; select customer</span>
+                </>
+              )}
             </button>
           </div>
         </form>
