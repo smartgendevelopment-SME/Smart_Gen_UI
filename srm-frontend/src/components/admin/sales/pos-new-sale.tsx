@@ -152,6 +152,7 @@ function ProductThumb({
 
 interface PosNewSaleProps {
   products?: PosProduct[];
+  isLoading?: boolean;
   cart: CartItem[];
   onAddProduct: (product: PosProduct) => void;
   onUpdateQty: (productId: string, delta: number) => void;
@@ -163,6 +164,7 @@ interface PosNewSaleProps {
 
 export const PosNewSale: React.FC<PosNewSaleProps> = ({
   products = [],
+  isLoading = false,
   cart,
   onAddProduct,
   onUpdateQty,
@@ -510,7 +512,21 @@ export const PosNewSale: React.FC<PosNewSaleProps> = ({
         </div>
 
         {/* Product Cards Grid / List */}
-        {viewMode === 'grid' ? (
+        {isLoading ? (
+          <div className="mt-4 grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-4 xl:grid-cols-5">
+            {Array.from({ length: 10 }).map((_, idx) => (
+              <div
+                key={idx}
+                className="animate-pulse rounded-[18px] border border-[#E4ECEE] bg-white p-3"
+              >
+                <div className="h-[110px] w-full rounded-[14px] bg-[#EBF2F3]" />
+                <div className="mt-3 h-3.5 w-3/4 rounded bg-[#EBF2F3]" />
+                <div className="mt-2 h-3 w-1/2 rounded bg-[#F1F5F6]" />
+                <div className="mt-3 h-4 w-2/3 rounded bg-[#E6F6F7]" />
+              </div>
+            ))}
+          </div>
+        ) : viewMode === 'grid' ? (
           <div
             className={`mt-4 grid grid-cols-2 gap-3 sm:gap-4 ${
               isCartVisible ? 'md:grid-cols-3 xl:grid-cols-4' : 'md:grid-cols-4 xl:grid-cols-5'

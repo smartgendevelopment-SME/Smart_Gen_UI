@@ -25,7 +25,7 @@ export const SalesHub: React.FC = () => {
   const [dateRange, setDateRange] = useState<DateRangeKey>('7d');
   const [searchQuery, setSearchQuery] = useState('');
 
-  const { data: salesRes } = useGetSalesScreenQuery({ branch: selectedBranch });
+  const { data: salesRes, isLoading: isSalesLoading } = useGetSalesScreenQuery({ branch: selectedBranch });
   const liveProducts: PosProduct[] = (salesRes?.data.products ?? []).map((p) => ({
     id: p.id,
     name: p.name,
@@ -316,6 +316,7 @@ export const SalesHub: React.FC = () => {
             {activeTab === 'new-sale' && (
               <PosNewSale
                 products={liveProducts}
+                isLoading={isSalesLoading && liveProducts.length === 0}
                 cart={cart}
                 onAddProduct={handleAddProduct}
                 onUpdateQty={handleUpdateQty}
