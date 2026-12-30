@@ -1,17 +1,7 @@
-"use client"
+'use client';
 
-import { Suspense } from "react"
-import { Loader2 } from "lucide-react"
-import SettingsView from "@/components/admin/settings/settings-page"
+import { SettingsDashboard } from '@/components/admin/settings/settings-dashboard';
 
-export default function Page() {
-  return (
-    <Suspense fallback={
-      <div className="flex items-center justify-center h-screen">
-        <Loader2 className="h-8 w-8 animate-spin text-primary" />
-      </div>
-    }>
-      <SettingsView />
-    </Suspense>
-  )
+export default function SettingsPage() {
+  return <SettingsDashboard />;
 }

@@ -3,7 +3,7 @@
 import React from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
-import { Check, ChevronLeft } from 'lucide-react';
+import { Check, ChevronLeft, Send } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { LanguageSwitcher } from '@/components/common/language-switcher';
 import { useIsMounted } from '@/hooks/useIsMounted';
@@ -38,9 +38,11 @@ export function RegisterLayout({
   const mounted = useIsMounted();
 
   const tx = (key: string, fallback: string) => (mounted ? t(key, fallback) : fallback);
+  const stepDisplay = Math.min(currentStep, 6);
   const stepLabelText = mounted
-    ? t('register.stepLabel', { step: currentStep })
-    : `Step ${currentStep} of 6`;
+    ? t('register.stepLabel', { step: stepDisplay })
+    : `Step ${stepDisplay} of 6`;
+  const isSubmitted = currentStep >= 7;
 
   return (
     <div className="flex min-h-screen w-full bg-[#FCFDFE] lg:grid lg:grid-cols-[44.5%_55.5%]">
@@ -104,9 +106,9 @@ export function RegisterLayout({
                 <li
                   key={item.step}
                   aria-current={isCurrent ? 'step' : undefined}
-                  className="relative flex items-start gap-4 pb-6 last:pb-0"
+                  className="relative flex items-start gap-4 pb-6"
                 >
-                  {!isLast && (
+                  {(!isLast || isSubmitted) && (
                     <span
                       aria-hidden="true"
                       className={`absolute left-[11.25px] top-6 h-[calc(100%-20px)] w-[1.5px] ${
@@ -152,6 +154,14 @@ export function RegisterLayout({
                 </li>
               );
             })}
+            {isSubmitted && (
+              <li className="relative flex items-center gap-4 pt-1">
+                <span className="relative z-10 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#F5921E] text-white ring-[5px] ring-[#F5921E]/25">
+                  <Send className="h-3 w-3" strokeWidth={2.4} aria-hidden="true" />
+                </span>
+                <p className="text-[14px] font-semibold text-white">Submitted</p>
+              </li>
+            )}
           </ol>
 
           {sidebarFooter && <div className="mt-10">{sidebarFooter}</div>}
@@ -181,7 +191,7 @@ export function RegisterLayout({
                 className="inline-flex items-center rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#02A9B7]"
               >
                 <Image
-                  src="/smartgen-logo.png"
+                  src="/SmartGen Teal Techburst Logo.png"
                   alt="SmartGen"
                   width={263}
                   height={88}
@@ -232,7 +242,7 @@ export function RegisterLayout({
         </header>
 
         {/* Centered Step Content */}
-        <div className="relative z-10 mx-auto flex w-full max-w-[640px] flex-1 flex-col justify-center px-5 py-6 sm:px-8 sm:py-8">
+        <div className="relative z-10 mx-auto flex w-full max-w-[740px] flex-1 flex-col justify-center px-5 py-6 sm:px-8 sm:py-8">
           {children}
         </div>
       </main>

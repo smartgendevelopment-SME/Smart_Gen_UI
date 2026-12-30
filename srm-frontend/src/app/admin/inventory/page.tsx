@@ -1,12 +1,7 @@
-"use client"
+'use client';
 
-import { Suspense } from "react"
-import InventoryManagementPage from "@/components/admin/inventory/inventory-page"
+import { InventoryDashboard } from '@/components/admin/inventory/inventory-dashboard';
 
-export default function Page() {
-  return (
-    <Suspense fallback={<div className="flex items-center justify-center min-h-screen">Loading inventory...</div>}>
-      <InventoryManagementPage />
-    </Suspense>
-  )
+export default function InventoryPage() {
+  return <InventoryDashboard />;
 }

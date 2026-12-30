@@ -1,7 +1,7 @@
-"use client"
+'use client';
 
-import ReportsPage from "@/components/admin/reports/reports-page"
+import { ReportsDashboard } from '@/components/admin/reports/reports-dashboard';
 
-export default function Page() {
-   return <ReportsPage />
+export default function ReportsPage() {
+  return <ReportsDashboard />;
 }

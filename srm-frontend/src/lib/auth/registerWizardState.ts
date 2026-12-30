@@ -7,12 +7,15 @@ export const SENSITIVE_REGISTRATION_URL_PARAMS = [
   'token',
 ] as const;
 
-export type RegistrationStepNumber = 1 | 2 | 3 | 4;
+export type RegistrationStepNumber = 1 | 2 | 3 | 4 | 5 | 6 | 7;
 
 export function parseWizardStepParam(rawStep: string | null): RegistrationStepNumber {
   if (rawStep === '2') return 2;
   if (rawStep === '3') return 3;
   if (rawStep === '4') return 4;
+  if (rawStep === '5') return 5;
+  if (rawStep === '6') return 6;
+  if (rawStep === '7') return 7;
   return 1;
 }
 
@@ -79,8 +82,9 @@ export function buildStepQuery(
  * - Step 2 requires a valid Step 1 role (and invite code when Admin is chosen).
  * - Step 3 stays on Step 3 even without `user_id` so StepVerify can render a
  *   friendly session-recovery UI instead of failing silently.
- * - Step 4 strictly requires `emailVerified === true`; unverified users are
- *   redirected back to Step 3 (or Step 1 if no role is chosen yet).
+ * - Steps 4–6 require a valid role and `emailVerified === true`; unverified users
+ *   are redirected back to Step 3 (or Step 1 if no role is chosen yet).
+ * - Step 7 (Submitted) is always allowed so confirmation can render cleanly.
  */
 export function resolveWizardStep(input: {
   requestedStep: RegistrationStepNumber;
@@ -88,7 +92,9 @@ export function resolveWizardStep(input: {
   inviteCode: string;
   emailVerified?: boolean;
 }): RegistrationStepNumber {
-  if (input.requestedStep === 1) return 1;
+  if (input.requestedStep === 1 || input.requestedStep === 7) {
+    return input.requestedStep;
+  }
 
   const roleValid = validateRoleStep({
     role: input.role,
@@ -99,10 +105,10 @@ export function resolveWizardStep(input: {
     return roleValid ? 2 : 1;
   }
 
-  if (input.requestedStep === 4) {
-    if (!roleValid) return 1;
-    return input.emailVerified ? 4 : 3;
+  if (input.requestedStep === 3) {
+    return 3;
   }
 
-  return 3;
+  if (!roleValid) return 1;
+  return input.emailVerified ? input.requestedStep : 3;
 }

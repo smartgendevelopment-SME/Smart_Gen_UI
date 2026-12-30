@@ -10,6 +10,8 @@ import { AlertCircle, ArrowRight, Check, Eye, EyeOff, Loader2, Lock, Mail } from
 import { setCredentials } from '@/store/slices/authSlice';
 import { useIsMounted } from '@/hooks/useIsMounted';
 import {
+  DEMO_AUTH_ENABLED,
+  DEMO_CREDENTIALS,
   authenticateUser,
   REMEMBER_ME_PREF_KEY,
   REMEMBERED_EMAIL_KEY,
@@ -45,8 +47,12 @@ function LoginFormContent({ mounted }: { mounted: boolean }) {
   const passwordInputRef = useRef<HTMLInputElement | null>(null);
   const redirectSafetyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const [email, setEmail] = useState(() => readSavedEmail(mounted));
-  const [password, setPassword] = useState('');
+  const [email, setEmail] = useState(() =>
+    readSavedEmail(mounted) || (DEMO_AUTH_ENABLED ? DEMO_CREDENTIALS.email : ''),
+  );
+  const [password, setPassword] = useState(() =>
+    DEMO_AUTH_ENABLED ? DEMO_CREDENTIALS.password : '',
+  );
   const [rememberMe, setRememberMe] = useState(() => readSavedRememberPref(mounted));
   const [showPassword, setShowPassword] = useState(false);
 
@@ -365,6 +371,32 @@ function LoginFormContent({ mounted }: { mounted: boolean }) {
           </div>
         </form>
       </div>
+
+      {/* Demo Credentials Helper (visible only while DEMO_AUTH_ENABLED is true) */}
+      {DEMO_AUTH_ENABLED && (
+        <div className="mt-4 w-full rounded-[14px] border border-[#CFE7E9] bg-[#EEF8F9] px-4 py-3 text-[12px] text-[#038593]">
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <p className="font-semibold text-[#026A75]">Demo Login Enabled</p>
+              <p className="mt-0.5 truncate text-[#4B5563]">
+                {DEMO_CREDENTIALS.email} · {DEMO_CREDENTIALS.password}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setEmail(DEMO_CREDENTIALS.email);
+                setPassword(DEMO_CREDENTIALS.password);
+                setFieldErrors({});
+                setFormError(null);
+              }}
+              className="shrink-0 rounded-lg bg-[#038593] px-2.5 py-1.5 text-[11px] font-semibold text-white transition-colors hover:bg-[#02717D]"
+            >
+              Use demo
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Signup Link */}
       <p className="mt-6 text-center text-[13px] font-normal leading-[20px] tracking-[0.001em] text-[#656062]">

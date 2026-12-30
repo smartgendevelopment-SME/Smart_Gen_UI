@@ -1,7 +1,7 @@
-"use client"
+'use client';
 
-import InvoicesManagementPage from "@/components/admin/invoices/invoices-page"
+import { SalesHub } from '@/components/admin/sales/sales-hub';
 
-export default function Page() {
-   return <InvoicesManagementPage />
+export default function SalesPage() {
+  return <SalesHub />;
 }

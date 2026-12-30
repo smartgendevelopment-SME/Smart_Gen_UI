@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { getSupabaseBrowserClient, isSupabaseConfigured } from '@/lib/supabase/client';
 import { formatE164Phone, type RegisterRoleId } from '@/lib/auth/registerSchema';
+import { DEMO_AUTH_ENABLED } from '@/lib/auth/signInService';
 
 export interface CreateAccountInput {
   role: RegisterRoleId;
@@ -145,6 +146,22 @@ export async function createAccount(
       outcome: 'ERROR',
       code: 'INVITE_REQUIRED',
       message: 'Admin accounts need an invitation',
+    };
+  }
+
+  // Demo mode: allow full signup wizard flow without backend / Supabase
+  if (
+    DEMO_AUTH_ENABLED &&
+    !deps.getSupabaseClient &&
+    !deps.hasSupabaseConfig &&
+    deps.apiBaseUrl === undefined
+  ) {
+    return {
+      outcome: 'CREATED',
+      email,
+      userId: 'demo-reg-user-001',
+      requiresEmailVerification: true,
+      resendCooldownSeconds: 45,
     };
   }
 
@@ -373,6 +390,24 @@ export async function createAccount(
       (typeof dataObj?.id === 'string' && dataObj.id) ||
       null;
 
+    const regToken =
+      (typeof payload?.registration_token === 'string' && payload.registration_token) ||
+      (typeof dataObj?.registration_token === 'string' && dataObj.registration_token) ||
+      null;
+    const companyId =
+      (typeof payload?.company_id === 'string' && payload.company_id) ||
+      (typeof dataObj?.company_id === 'string' && dataObj.company_id) ||
+      null;
+    const devOtp =
+      typeof payload?.dev_verification_code === 'string' ? payload.dev_verification_code : null;
+
+    if (typeof window !== 'undefined') {
+      if (regToken) window.sessionStorage.setItem('smartgen_registration_token', regToken);
+      if (companyId) window.sessionStorage.setItem('smartgen_company_id', companyId);
+      if (devOtp) window.sessionStorage.setItem('smartgen_dev_otp', devOtp);
+      else window.sessionStorage.removeItem('smartgen_dev_otp');
+    }
+
     return {
       outcome: 'CREATED',
       email,
@@ -401,6 +436,20 @@ export async function resendVerificationEmail(
 
   if (!email) {
     return { ok: false, code: 'ERROR', cooldownSeconds: null, message: 'Missing email address.' };
+  }
+
+  // Demo mode: simulate resend verification email without backend
+  if (
+    DEMO_AUTH_ENABLED &&
+    !deps.getSupabaseClient &&
+    !deps.hasSupabaseConfig &&
+    deps.apiBaseUrl === undefined
+  ) {
+    return {
+      ok: true,
+      cooldownSeconds: 45,
+      message: 'Verification email sent (demo mode).',
+    };
   }
 
   const hasSupabase = deps.hasSupabaseConfig ?? isSupabaseConfigured;
@@ -515,6 +564,21 @@ export async function verifyEmailCode(
 ): Promise<VerifyEmailCodeResult> {
   const email = input.email.trim().toLowerCase();
   const code = input.code.trim();
+
+  // Demo mode: accept verification code without backend
+  if (
+    DEMO_AUTH_ENABLED &&
+    !deps.getSupabaseClient &&
+    !deps.hasSupabaseConfig &&
+    deps.apiBaseUrl === undefined
+  ) {
+    return {
+      ok: true,
+      registrationToken: 'demo-registration-token',
+      message: 'Email verified (demo mode).',
+    };
+  }
+
   const fetchImpl = deps.fetchImpl ?? fetch;
   const apiBaseUrl = getApiBaseUrl(deps.apiBaseUrl);
 
@@ -640,6 +704,21 @@ export async function verifyEmailCode(
       (typeof dataObj?.registration_token === 'string' && dataObj.registration_token) ||
       (typeof dataObj?.registrationToken === 'string' && dataObj.registrationToken) ||
       null;
+
+    const companyId =
+      (typeof payload?.company_id === 'string' && payload.company_id) ||
+      (typeof dataObj?.company_id === 'string' && dataObj.company_id) ||
+      null;
+
+    if (typeof window !== 'undefined') {
+      if (registrationToken) {
+        window.sessionStorage.setItem('smartgen_registration_token', registrationToken);
+      }
+      if (companyId) {
+        window.sessionStorage.setItem('smartgen_company_id', companyId);
+      }
+      window.sessionStorage.removeItem('smartgen_dev_otp');
+    }
 
     return {
       ok: true,
