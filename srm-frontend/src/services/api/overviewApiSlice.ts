@@ -20,8 +20,17 @@ export interface OverviewDashboardData {
   };
   revenueSummary: {
     totalRevenue: number;
+    totalCost?: number;
+    totalProfit?: number;
     range: '7d' | '30d' | '90d';
-    series: Array<{ label: string; jobs: number; revenue: number }>;
+    series: Array<{
+      label: string;
+      jobs: number;
+      sales?: number;
+      revenue: number;
+      cost: number;
+      netProfit: number;
+    }>;
   };
   branchComparison: Array<{
     id: string;
@@ -29,6 +38,7 @@ export interface OverviewDashboardData {
     revenue: number;
     jobs: number;
     lowStock: number;
+    pendingRepairs: number;
   }>;
   repairSnapshot: {
     total: number;
@@ -66,13 +76,15 @@ export const overviewApiSlice = apiSlice.injectEndpoints({
   endpoints: (builder) => ({
     getOverviewDashboard: builder.query<
       { success: boolean; data: OverviewDashboardData },
-      { range?: string; branch?: string } | void
+      { range?: string; branch?: string; startDate?: string; endDate?: string } | void
     >({
       query: (params) => ({
         url: '/v1/dashboard/overview',
         params: {
           range: params?.range ?? '7d',
           branch: params?.branch ?? 'All branches',
+          ...(params?.startDate ? { startDate: params.startDate } : {}),
+          ...(params?.endDate ? { endDate: params.endDate } : {}),
         },
       }),
       providesTags: ['Dashboard', 'Repairs', 'Inventory', 'Invoices', 'Registration'],

@@ -26,6 +26,7 @@ import {
 import { OverviewSidebar } from '@/components/admin/overview/overview-sidebar';
 import { OverviewHeader } from '@/components/admin/overview/overview-header';
 import type { DateRangeKey } from '@/components/admin/overview/overview-data';
+import { useSelectedBranch } from '@/hooks/useSelectedBranch';
 import {
   ROLE_PERMISSION_GROUPS,
   type AccessRequestItem,
@@ -136,7 +137,7 @@ function StatusPill({ status }: { status: TeamUserRow['status'] }) {
 export const UsersRolesDashboard: React.FC = () => {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [selectedBranch, setSelectedBranch] = useState('All branches');
+  const [selectedBranch, setSelectedBranch] = useSelectedBranch();
   const [selectedDepartment, setSelectedDepartment] = useState('All departments');
   const [dateRange, setDateRange] = useState<DateRangeKey>('7d');
   const [headerSearch, setHeaderSearch] = useState('');

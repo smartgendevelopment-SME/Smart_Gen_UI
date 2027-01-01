@@ -15,21 +15,29 @@ import {
 } from 'lucide-react';
 import { logout } from '@/store/slices/authSlice';
 import { clearAuthCookiesAndStorage } from '@/lib/auth/signInService';
+import { persistSelectedBranch } from '@/hooks/useSelectedBranch';
+import { persistSelectedDepartment } from '@/hooks/useSelectedDepartment';
+import { useGetNotificationsQuery } from '@/services/api/adminScreensApiSlice';
 import { DATE_RANGE_OPTIONS, type DateRangeKey } from './overview-data';
 import { BranchFilterModal, DepartmentFilterModal } from './modals/filter-modals';
 import { NotificationsPopover } from './modals/notifications-popover';
 import { GlobalSearchModal } from './modals/global-search-modal';
 import { AccountSheet } from './modals/account-sheet';
+import { DateRangeSelector } from './modals/date-range-selector';
+import type { CustomDateRange } from './modals/date-range-popover';
 
 interface OverviewHeaderProps {
   title?: string;
   showDateRange?: boolean;
+  showDepartment?: boolean;
   selectedBranch: string;
   onBranchChange: (branch: string) => void;
   selectedDepartment: string;
   onDepartmentChange: (department: string) => void;
   dateRange: DateRangeKey;
   onDateRangeChange: (range: DateRangeKey) => void;
+  customDateRange?: CustomDateRange | null;
+  onCustomDateRangeChange?: (range: CustomDateRange) => void;
   searchQuery: string;
   onSearchChange: (q: string) => void;
   onOpenMobileMenu: () => void;
@@ -40,12 +48,15 @@ interface OverviewHeaderProps {
 export const OverviewHeader: React.FC<OverviewHeaderProps> = ({
   title = 'Overview',
   showDateRange = true,
+  showDepartment = true,
   selectedBranch,
   onBranchChange,
   selectedDepartment,
   onDepartmentChange,
   dateRange,
   onDateRangeChange,
+  customDateRange = null,
+  onCustomDateRangeChange,
   onOpenMobileMenu,
   branchModalOpen: controlledBranchOpen,
   onBranchModalOpenChange,
@@ -68,7 +79,13 @@ export const OverviewHeader: React.FC<OverviewHeaderProps> = ({
   const [notifOpen, setNotifOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
-  const [unreadCount, setUnreadCount] = useState(5);
+  const { data: notifRes } = useGetNotificationsQuery({ branch: selectedBranch });
+  const liveUnreadCount = (notifRes?.data.items ?? []).filter((n) => n.unread).length;
+  const [unreadCount, setUnreadCount] = useState(0);
+
+  useEffect(() => {
+    setUnreadCount(liveUnreadCount);
+  }, [liveUnreadCount]);
 
   const branchOpen = controlledBranchOpen ?? internalBranchOpen;
   const setBranchOpen = (next: boolean) => {
@@ -147,13 +164,16 @@ export const OverviewHeader: React.FC<OverviewHeaderProps> = ({
                   onClose={() => setBranchOpen(false)}
                   selectedBranch={selectedBranch}
                   selectedDepartment={selectedDepartment}
-                  onApplyBranch={onBranchChange}
+                  onApplyBranch={(branch) => {
+                    persistSelectedBranch(branch);
+                    onBranchChange(branch);
+                  }}
                 />
               </div>
               )}
 
               {/* Department Trigger + Popover (RBAC gated) */}
-              {perms.canSwitchDepartment && (
+              {showDepartment && perms.canSwitchDepartment && (
               <div className="relative">
                 <button
                   type="button"
@@ -183,7 +203,10 @@ export const OverviewHeader: React.FC<OverviewHeaderProps> = ({
                   open={deptOpen}
                   onClose={() => setDeptOpen(false)}
                   selectedDepartment={selectedDepartment}
-                  onApplyDepartment={onDepartmentChange}
+                  onApplyDepartment={(dept) => {
+                    persistSelectedDepartment(dept);
+                    onDepartmentChange(dept);
+                  }}
                 />
               </div>
               )}
@@ -331,25 +354,12 @@ export const OverviewHeader: React.FC<OverviewHeaderProps> = ({
         {/* Desktop Date Range Pills Row */}
         {showDateRange && (
           <div className="mt-4 hidden items-center justify-end lg:flex">
-            <div className="inline-flex items-center gap-1 rounded-[10px] border border-[#E6ECEE] bg-white p-1 shadow-[0_1px_2px_rgba(3,133,147,0.03)]">
-              {DATE_RANGE_OPTIONS.map((opt) => {
-                const isActive = dateRange === opt.key;
-                return (
-                  <button
-                    key={opt.key}
-                    type="button"
-                    onClick={() => onDateRangeChange(opt.key)}
-                    className={`rounded-[7px] px-3.5 py-1.5 text-[12px] font-semibold transition-colors ${
-                      isActive
-                        ? 'bg-[#038593] text-white shadow-sm'
-                        : 'text-[#4B5563] hover:bg-[#F3F8F8] hover:text-[#038593]'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                );
-              })}
-            </div>
+            <DateRangeSelector
+              dateRange={dateRange}
+              onDateRangeChange={onDateRangeChange}
+              customDateRange={customDateRange}
+              onCustomDateRangeChange={onCustomDateRangeChange}
+            />
           </div>
         )}
       </header>

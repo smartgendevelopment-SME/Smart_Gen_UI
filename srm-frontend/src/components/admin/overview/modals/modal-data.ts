@@ -16,7 +16,7 @@ export interface DepartmentModalItem {
   id: string;
   name: string;
   subtitle: string;
-  variant: 'all' | 'repair' | 'inventory' | 'sales';
+  variant: 'all' | 'repair' | 'inventory' | 'sales' | 'users' | 'finance';
 }
 
 export interface NotificationItem {
@@ -122,6 +122,18 @@ export const DEPARTMENT_MODAL_ITEMS: DepartmentModalItem[] = [
     name: 'Sales',
     subtitle: 'Invoices and payments',
     variant: 'sales',
+  },
+  {
+    id: 'users',
+    name: 'Users & Approvals',
+    subtitle: 'Staff, roles and requests',
+    variant: 'users',
+  },
+  {
+    id: 'finance',
+    name: 'Finance',
+    subtitle: 'Revenue, billing and reports',
+    variant: 'finance',
   },
 ];
 

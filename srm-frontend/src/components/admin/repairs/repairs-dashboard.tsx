@@ -36,6 +36,9 @@ import {
 import { OverviewSidebar } from '@/components/admin/overview/overview-sidebar';
 import { OverviewHeader } from '@/components/admin/overview/overview-header';
 import type { DateRangeKey } from '@/components/admin/overview/overview-data';
+import type { CustomDateRange } from '@/components/admin/overview/modals/date-range-popover';
+import { DateRangeSelector } from '@/components/admin/overview/modals/date-range-selector';
+import { useSelectedBranch } from '@/hooks/useSelectedBranch';
 import {
   DUE_JOBS_DATA,
   PIPELINE_STAGES,
@@ -122,14 +125,18 @@ function AttentionIcon({ item }: { item: RepairAttentionItem }) {
 export const RepairsDashboard: React.FC = () => {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [selectedBranch, setSelectedBranch] = useState('All branches');
+  const [selectedBranch, setSelectedBranch] = useSelectedBranch();
   const [selectedDepartment, setSelectedDepartment] = useState('All departments');
   const [dateRange, setDateRange] = useState<DateRangeKey>('7d');
+  const [customDateRange, setCustomDateRange] = useState<CustomDateRange | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [showTable, setShowTable] = useState(false);
   const { data: repairsRes } = useGetRepairsScreenQuery({
     branch: selectedBranch,
     range: dateRange,
+    ...(dateRange === 'custom' && customDateRange
+      ? { startDate: customDateRange.startDate, endDate: customDateRange.endDate }
+      : {}),
   });
   const liveStats = repairsRes?.data.stats;
   const repairKpis = REPAIR_KPIS.map((kpi) => {
@@ -198,6 +205,7 @@ export const RepairsDashboard: React.FC = () => {
         <OverviewHeader
           title="Repairs"
           showDateRange={false}
+          showDepartment={false}
           selectedBranch={selectedBranch}
           onBranchChange={setSelectedBranch}
           selectedDepartment={selectedDepartment}
@@ -248,29 +256,12 @@ export const RepairsDashboard: React.FC = () => {
               </div>
 
               {/* Date Range Selector */}
-              <div className="inline-flex w-fit items-center gap-1 rounded-[10px] border border-[#E6ECEE] bg-white p-1">
-                {(
-                  [
-                    { key: '7d', label: '7 days' },
-                    { key: '30d', label: '30 days' },
-                    { key: '90d', label: '90 days' },
-                    { key: 'custom', label: 'Custom' },
-                  ] as const
-                ).map((opt) => (
-                  <button
-                    key={opt.key}
-                    type="button"
-                    onClick={() => setDateRange(opt.key)}
-                    className={`rounded-[7px] px-3 py-1.5 text-[12px] font-semibold transition-colors ${
-                      dateRange === opt.key
-                        ? 'bg-[#038593] text-white'
-                        : 'text-[#4B5563] hover:text-[#038593]'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
+              <DateRangeSelector
+                dateRange={dateRange}
+                onDateRangeChange={setDateRange}
+                customDateRange={customDateRange}
+                onCustomDateRangeChange={setCustomDateRange}
+              />
             </div>
 
             {/* 4 KPI Cards */}

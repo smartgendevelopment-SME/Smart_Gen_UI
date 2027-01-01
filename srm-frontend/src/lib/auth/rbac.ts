@@ -6,6 +6,7 @@ export type NavItemId =
   | 'repair'
   | 'inventory'
   | 'reports'
+  | 'customers'
   | 'users'
   | 'audit'
   | 'settings';
@@ -38,7 +39,7 @@ export const RBAC_PERMISSIONS: Record<NormalizedRole, RolePermissions> = {
     displayName: 'Admin',
     shortBadge: 'AD',
     description: 'Full access across every branch, department, approval, report, and setting.',
-    navItems: ['dashboard', 'sales', 'repair', 'inventory', 'reports', 'users', 'audit', 'settings'],
+    navItems: ['dashboard', 'sales', 'repair', 'inventory', 'reports', 'customers', 'users', 'audit', 'settings'],
     canSwitchBranch: true,
     canSwitchDepartment: true,
     canApproveRegistrations: true,
@@ -67,7 +68,7 @@ export const RBAC_PERMISSIONS: Record<NormalizedRole, RolePermissions> = {
     displayName: 'Manager',
     shortBadge: 'MG',
     description: 'Manages branch operations, repairs, inventory, sales, and staff approvals.',
-    navItems: ['dashboard', 'sales', 'repair', 'inventory', 'reports', 'users'],
+    navItems: ['dashboard', 'sales', 'repair', 'inventory', 'reports', 'customers', 'users'],
     canSwitchBranch: true,
     canSwitchDepartment: true,
     canApproveRegistrations: true,
@@ -94,7 +95,7 @@ export const RBAC_PERMISSIONS: Record<NormalizedRole, RolePermissions> = {
     displayName: 'Front Desk',
     shortBadge: 'FD',
     description: 'Handles customer intake, repair jobs, invoices, and counter sales.',
-    navItems: ['dashboard', 'sales', 'repair'],
+    navItems: ['dashboard', 'sales', 'repair', 'customers'],
     canSwitchBranch: false,
     canSwitchDepartment: false,
     canApproveRegistrations: false,

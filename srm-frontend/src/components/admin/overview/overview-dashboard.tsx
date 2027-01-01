@@ -42,6 +42,14 @@ import { OverviewHeader } from './overview-header';
 import { ManageStocksModal } from './modals/manage-stocks-modal';
 import { ManageInvoicesModal } from './modals/manage-invoices-modal';
 import { useGetOverviewDashboardQuery } from '@/services/api/overviewApiSlice';
+import { useGetSetupStatusQuery } from '@/services/api/adminScreensApiSlice';
+import {
+  SETUP_DISMISS_DURATION_MS,
+  SETUP_DISMISS_STORAGE_KEY,
+} from '@/components/admin/setup/finish-setup-wizard';
+import { useSelectedBranch } from '@/hooks/useSelectedBranch';
+import { useSelectedDepartment } from '@/hooks/useSelectedDepartment';
+import type { CustomDateRange } from './modals/date-range-popover';
 import {
   formatLkr,
   type ActivityItem,
@@ -205,34 +213,76 @@ function KpiCard({ item }: { item: OverviewKpiItem }) {
 export const OverviewDashboard: React.FC = () => {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [selectedBranch, setSelectedBranch] = useState('All branches');
-  const [selectedDepartment, setSelectedDepartment] = useState('All departments');
+  const [selectedBranch, setSelectedBranch] = useSelectedBranch();
+  const [selectedDepartment, setSelectedDepartment] = useSelectedDepartment();
   const [dateRange, setDateRange] = useState<DateRangeKey>('7d');
+  const [customDateRange, setCustomDateRange] = useState<CustomDateRange | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
-  const [showSetupBanner, setShowSetupBanner] = useState(true);
+  const [showSetupBanner, setShowSetupBanner] = useState(false);
   const [showDataTable, setShowDataTable] = useState(false);
   const [stocksModalOpen, setStocksModalOpen] = useState(false);
   const [invoicesModalOpen, setInvoicesModalOpen] = useState(false);
   const [branchModalOpen, setBranchModalOpen] = useState(false);
 
+  const { data: setupRes } = useGetSetupStatusQuery();
+  const setupCompleted = setupRes?.data.completedCount ?? 4;
+  const setupTotal = setupRes?.data.totalCount ?? 5;
+  const isSetupComplete = setupRes?.data ? setupCompleted >= setupTotal : false;
+
+  React.useEffect(() => {
+    if (isSetupComplete) {
+      setShowSetupBanner(false);
+      return;
+    }
+    try {
+      const raw = window.localStorage.getItem(SETUP_DISMISS_STORAGE_KEY);
+      const dismissedUntil = raw ? Number(raw) : 0;
+      setShowSetupBanner(!dismissedUntil || Date.now() >= dismissedUntil);
+    } catch {
+      setShowSetupBanner(true);
+    }
+  }, [isSetupComplete]);
+
+  const handleDismissSetupBanner = () => {
+    setShowSetupBanner(false);
+    try {
+      window.localStorage.setItem(
+        SETUP_DISMISS_STORAGE_KEY,
+        String(Date.now() + SETUP_DISMISS_DURATION_MS),
+      );
+    } catch {
+      // ignore storage errors
+    }
+  };
+
   const { data: overviewRes } = useGetOverviewDashboardQuery({
     range: dateRange,
     branch: selectedBranch,
+    ...(dateRange === 'custom' && customDateRange
+      ? { startDate: customDateRange.startDate, endDate: customDateRange.endDate }
+      : {}),
   });
   const overview = overviewRes?.data;
 
   const greetingName = overview?.greetingName || 'Admin';
   const totalAttention = overview?.totalAttention ?? 0;
 
-  const attentionItems: AttentionItem[] = useMemo(
-    () => [
+  const isAllDepts = selectedDepartment === 'All departments';
+  const showRepair = isAllDepts || selectedDepartment === 'Repair';
+  const showInventory = isAllDepts || selectedDepartment === 'Inventory';
+  const showSales = isAllDepts || selectedDepartment === 'Sales';
+  const showUsers = isAllDepts || selectedDepartment === 'Users & Approvals';
+  const showFinance = isAllDepts || selectedDepartment === 'Finance';
+
+  const attentionItems: AttentionItem[] = useMemo(() => {
+    const all: AttentionItem[] = [
       {
         id: 'registrations',
         variant: 'registration',
         title: 'Registration requests',
         subtitle: 'Waiting for approval',
         count: overview?.attention.pendingRegistrations ?? 0,
-        href: '/admin/users',
+        href: '/admin/approvals?type=registration',
       },
       {
         id: 'credit',
@@ -240,7 +290,7 @@ export const OverviewDashboard: React.FC = () => {
         title: 'Pending payments',
         subtitle: 'Pending review',
         count: overview?.attention.pendingPayments ?? 0,
-        href: '/admin/invoices',
+        href: '/admin/approvals?type=payment',
       },
       {
         id: 'stock',
@@ -248,7 +298,7 @@ export const OverviewDashboard: React.FC = () => {
         title: 'Stock alerts',
         subtitle: 'Low or out of stock',
         count: overview?.attention.stockAlerts ?? 0,
-        href: '/admin/inventory',
+        href: '/admin/approvals?type=stock',
       },
       {
         id: 'overdue',
@@ -256,14 +306,20 @@ export const OverviewDashboard: React.FC = () => {
         title: 'Overdue jobs',
         subtitle: 'Past promised date',
         count: overview?.attention.overdueJobs ?? 0,
-        href: '/admin/repairs',
+        href: '/admin/approvals?type=overdue',
       },
-    ],
-    [overview],
-  );
+    ];
+    if (isAllDepts) return all;
+    if (selectedDepartment === 'Repair') return all.filter((i) => i.id === 'overdue');
+    if (selectedDepartment === 'Inventory') return all.filter((i) => i.id === 'stock');
+    if (selectedDepartment === 'Sales') return all.filter((i) => i.id === 'credit');
+    if (selectedDepartment === 'Users & Approvals') return all.filter((i) => i.id === 'registrations');
+    if (selectedDepartment === 'Finance') return all.filter((i) => i.id === 'credit');
+    return all;
+  }, [overview, isAllDepts, selectedDepartment]);
 
-  const overviewKpis: OverviewKpiItem[] = useMemo(
-    () => [
+  const overviewKpis: OverviewKpiItem[] = useMemo(() => {
+    const all: OverviewKpiItem[] = [
       {
         id: 'open-jobs',
         label: 'Open jobs',
@@ -300,21 +356,46 @@ export const OverviewDashboard: React.FC = () => {
         href: '/admin/inventory',
         sparkline: [3, 4, 5, 4, 6, 5, overview?.kpis.lowStockCount ?? 0],
       },
-    ],
-    [overview],
-  );
+    ];
+    if (isAllDepts) return all;
+    if (selectedDepartment === 'Repair') return all.filter((k) => k.id === 'open-jobs' || k.id === 'completed-today');
+    if (selectedDepartment === 'Inventory') return all.filter((k) => k.id === 'low-stock');
+    if (selectedDepartment === 'Sales' || selectedDepartment === 'Finance') return all.filter((k) => k.id === 'revenue-today');
+    if (selectedDepartment === 'Users & Approvals') {
+      return [
+        {
+          id: 'pending-registrations',
+          label: 'Registration requests',
+          value: String(overview?.attention.pendingRegistrations ?? 0),
+          delta: 'Waiting for approval',
+          tone: 'teal',
+          href: '/admin/users',
+          sparkline: [1, 2, 1, 3, 2, overview?.attention.pendingRegistrations ?? 0],
+        },
+      ];
+    }
+    return all;
+  }, [overview, isAllDepts, selectedDepartment]);
 
   const revenueView = useMemo(
     () => ({
       total: formatLkr(overview?.revenueSummary.totalRevenue ?? 0),
-      delta: `Last ${dateRange === '30d' ? '30 days' : dateRange === '90d' ? '90 days' : '7 days'} · live`,
+      totalCost: formatLkr(overview?.revenueSummary.totalCost ?? 0),
+      totalProfit: formatLkr(overview?.revenueSummary.totalProfit ?? 0),
+      delta:
+        dateRange === 'custom' && customDateRange
+          ? `${customDateRange.startDate} to ${customDateRange.endDate} · live`
+          : `Last ${dateRange === '30d' ? '30 days' : dateRange === '90d' ? '90 days' : '7 days'} · live`,
       data: (overview?.revenueSummary.series ?? []).map((pt) => ({
         day: pt.label,
         jobs: pt.jobs,
+        sales: pt.sales ?? 0,
         revenue: pt.revenue,
+        cost: pt.cost ?? 0,
+        netProfit: pt.netProfit ?? pt.revenue - (pt.cost ?? 0),
       })),
     }),
-    [overview, dateRange],
+    [overview, dateRange, customDateRange],
   );
 
   const maxBranchJobs = useMemo(() => {
@@ -329,6 +410,7 @@ export const OverviewDashboard: React.FC = () => {
       jobs: b.jobs,
       maxJobs: maxBranchJobs,
       lowStock: b.lowStock,
+      pendingRepairs: b.pendingRepairs ?? 0,
     }));
     if (selectedBranch !== 'All branches') {
       list = list.filter((b) => b.name === selectedBranch);
@@ -363,13 +445,22 @@ export const OverviewDashboard: React.FC = () => {
   );
 
   const filteredActivity: ActivityItem[] = useMemo(() => {
-    const list = (overview?.recentActivity ?? []).map((a) => ({
+    let list = (overview?.recentActivity ?? []).map((a) => ({
       id: a.id,
       variant: a.variant,
       title: a.title,
       subtitle: `${a.module} · ${a.branch}`,
       time: a.timeAgo,
     }));
+    if (!isAllDepts) {
+      const deptKey =
+        selectedDepartment === 'Users & Approvals'
+          ? 'user'
+          : selectedDepartment === 'Finance'
+            ? 'credit'
+            : selectedDepartment.toLowerCase();
+      list = list.filter((a) => a.subtitle.toLowerCase().includes(deptKey) || a.title.toLowerCase().includes(deptKey));
+    }
     if (!searchQuery.trim()) return list;
     const q = searchQuery.toLowerCase();
     return list.filter(
@@ -377,7 +468,7 @@ export const OverviewDashboard: React.FC = () => {
         a.title.toLowerCase().includes(q) ||
         a.subtitle.toLowerCase().includes(q),
     );
-  }, [overview, searchQuery]);
+  }, [overview, searchQuery, isAllDepts, selectedDepartment]);
 
   return (
     <div className="min-h-screen w-full bg-[#F8FBFC]">
@@ -400,6 +491,8 @@ export const OverviewDashboard: React.FC = () => {
           onDepartmentChange={setSelectedDepartment}
           dateRange={dateRange}
           onDateRangeChange={setDateRange}
+          customDateRange={customDateRange}
+          onCustomDateRangeChange={setCustomDateRange}
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}
           onOpenMobileMenu={() => setMobileMenuOpen(true)}
@@ -427,16 +520,19 @@ export const OverviewDashboard: React.FC = () => {
                 {/* Progress bar */}
                 <div className="flex flex-1 items-center gap-3 sm:mx-4">
                   <div className="h-[5px] flex-1 overflow-hidden rounded-full bg-[#E3EFF0]">
-                    <div className="h-full w-4/5 rounded-full bg-[#038593]" />
+                    <div
+                      className="h-full rounded-full bg-[#038593] transition-all duration-500"
+                      style={{ width: `${setupTotal > 0 ? Math.min(100, (setupCompleted / setupTotal) * 100) : 0}%` }}
+                    />
                   </div>
                   <span className="shrink-0 text-[12px] font-medium text-[#6B7280] whitespace-nowrap">
-                    4 of 5 done
+                    {setupCompleted} of {setupTotal} done
                   </span>
                 </div>
 
                 <div className="flex items-center gap-3">
                   <Link
-                    href="/admin/settings"
+                    href="/admin/setup"
                     className="flex h-[42px] w-full items-center justify-center rounded-full bg-[#038593] px-5 text-[13px] font-semibold text-white transition-colors hover:bg-[#02717D] sm:h-[36px] sm:w-auto whitespace-nowrap"
                   >
                     Continue setup
@@ -444,8 +540,8 @@ export const OverviewDashboard: React.FC = () => {
 
                   <button
                     type="button"
-                    onClick={() => setShowSetupBanner(false)}
-                    aria-label="Dismiss setup banner"
+                    onClick={handleDismissSetupBanner}
+                    aria-label="Dismiss setup banner for 34 hours"
                     className="absolute right-3.5 top-3.5 flex h-7 w-7 items-center justify-center rounded-full text-[#4B5563] transition-colors hover:bg-[#F3F8F8] hover:text-[#1F2937] sm:static"
                   >
                     <X className="h-4 w-4" aria-hidden="true" />
@@ -487,7 +583,7 @@ export const OverviewDashboard: React.FC = () => {
 
                 <div className="relative z-10 mt-6">
                   <Link
-                    href="/admin/repairs"
+                    href="/admin/approvals"
                     className="inline-flex h-[40px] items-center gap-2 rounded-full bg-white px-5 text-[13px] font-semibold text-[#038593] shadow-sm transition-colors hover:bg-[#EEF9FA]"
                   >
                     <span>Review now</span>
@@ -552,7 +648,7 @@ export const OverviewDashboard: React.FC = () => {
                 </div>
 
                 <Link
-                  href="/admin/repairs"
+                  href="/admin/approvals"
                   className="mt-2 inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-[#038593] hover:underline"
                 >
                   <span>See all approvals</span>
@@ -569,38 +665,65 @@ export const OverviewDashboard: React.FC = () => {
             </div>
 
             {/* ── Quick Actions Row ── */}
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4 lg:gap-4">
-              <Link
-                href="/admin/repairs/new"
-                className="flex h-[44px] items-center justify-center gap-2 rounded-full border border-[#DDE7E9] bg-white px-4 text-[13px] font-semibold text-[#038593] shadow-[0_1px_4px_rgba(3,133,147,0.04)] transition-colors hover:border-[#02A9B7] hover:bg-[#F3FAFA]"
-              >
-                <Plus className="h-4 w-4" strokeWidth={2.4} aria-hidden="true" />
-                <span>New job</span>
-              </Link>
-              <button
-                type="button"
-                onClick={() => setStocksModalOpen(true)}
-                className="flex h-[44px] items-center justify-center gap-2 rounded-full border border-[#DDE7E9] bg-white px-4 text-[13px] font-semibold text-[#4B5563] shadow-[0_1px_4px_rgba(3,133,147,0.04)] transition-colors hover:border-[#F5921E] hover:bg-[#FFF9F0]"
-              >
-                <Briefcase className="h-4 w-4 text-[#B45309]" strokeWidth={2} aria-hidden="true" />
-                <span className="lg:hidden">Add stock</span>
-                <span className="hidden lg:inline">Manage Stocks</span>
-              </button>
-              <Link
-                href="/admin/invoices"
-                className="flex h-[44px] items-center justify-center gap-2 rounded-full border border-[#DDE7E9] bg-white px-4 text-[13px] font-semibold text-[#038593] shadow-[0_1px_4px_rgba(3,133,147,0.04)] transition-colors hover:border-[#02A9B7] hover:bg-[#F3FAFA]"
-              >
-                <BarChart2 className="h-4 w-4" strokeWidth={2.2} aria-hidden="true" />
-                <span>New sale</span>
-              </Link>
-              <button
-                type="button"
-                onClick={() => setInvoicesModalOpen(true)}
-                className="flex h-[44px] items-center justify-center gap-2 rounded-full border border-[#DDE7E9] bg-white px-4 text-[13px] font-semibold text-[#4B5563] shadow-[0_1px_4px_rgba(3,133,147,0.04)] transition-colors hover:border-[#F5921E] hover:bg-[#FFF9F0]"
-              >
-                <FileSpreadsheet className="h-4 w-4 text-[#B45309]" strokeWidth={2} aria-hidden="true" />
-                <span>Manage Invoices</span>
-              </button>
+            <div
+              className={`grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:gap-4 ${
+                isAllDepts
+                  ? 'lg:grid-cols-4'
+                  : selectedDepartment === 'Sales'
+                    ? 'lg:grid-cols-2'
+                    : 'lg:grid-cols-1 lg:max-w-[320px]'
+              }`}
+            >
+              {showRepair && (
+                <Link
+                  href="/admin/repairs/new"
+                  className="flex h-[44px] items-center justify-center gap-2 rounded-full border border-[#DDE7E9] bg-white px-4 text-[13px] font-semibold text-[#038593] shadow-[0_1px_4px_rgba(3,133,147,0.04)] transition-colors hover:border-[#02A9B7] hover:bg-[#F3FAFA]"
+                >
+                  <Plus className="h-4 w-4" strokeWidth={2.4} aria-hidden="true" />
+                  <span>New job</span>
+                </Link>
+              )}
+              {showInventory && (
+                <button
+                  type="button"
+                  onClick={() => setStocksModalOpen(true)}
+                  className="flex h-[44px] items-center justify-center gap-2 rounded-full border border-[#DDE7E9] bg-white px-4 text-[13px] font-semibold text-[#4B5563] shadow-[0_1px_4px_rgba(3,133,147,0.04)] transition-colors hover:border-[#F5921E] hover:bg-[#FFF9F0]"
+                >
+                  <Briefcase className="h-4 w-4 text-[#B45309]" strokeWidth={2} aria-hidden="true" />
+                  <span className="lg:hidden">Add stock</span>
+                  <span className="hidden lg:inline">Manage Stocks</span>
+                </button>
+              )}
+              {(showSales || showFinance) && (
+                <>
+                  {showSales && (
+                    <Link
+                      href="/admin/invoices"
+                      className="flex h-[44px] items-center justify-center gap-2 rounded-full border border-[#DDE7E9] bg-white px-4 text-[13px] font-semibold text-[#038593] shadow-[0_1px_4px_rgba(3,133,147,0.04)] transition-colors hover:border-[#02A9B7] hover:bg-[#F3FAFA]"
+                    >
+                      <BarChart2 className="h-4 w-4" strokeWidth={2.2} aria-hidden="true" />
+                      <span>New sale</span>
+                    </Link>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setInvoicesModalOpen(true)}
+                    className="flex h-[44px] items-center justify-center gap-2 rounded-full border border-[#DDE7E9] bg-white px-4 text-[13px] font-semibold text-[#4B5563] shadow-[0_1px_4px_rgba(3,133,147,0.04)] transition-colors hover:border-[#F5921E] hover:bg-[#FFF9F0]"
+                  >
+                    <FileSpreadsheet className="h-4 w-4 text-[#B45309]" strokeWidth={2} aria-hidden="true" />
+                    <span>Manage Invoices</span>
+                  </button>
+                </>
+              )}
+              {selectedDepartment === 'Users & Approvals' && (
+                <Link
+                  href="/admin/users"
+                  className="flex h-[44px] items-center justify-center gap-2 rounded-full border border-[#DDE7E9] bg-white px-4 text-[13px] font-semibold text-[#038593] shadow-[0_1px_4px_rgba(3,133,147,0.04)] transition-colors hover:border-[#02A9B7] hover:bg-[#F3FAFA]"
+                >
+                  <UserPlus className="h-4 w-4" strokeWidth={2.2} aria-hidden="true" />
+                  <span>Review approvals</span>
+                </Link>
+              )}
             </div>
 
             {/* ── Mobile-only Needs Your Attention Card ── */}
@@ -656,7 +779,7 @@ export const OverviewDashboard: React.FC = () => {
                 ))}
               </ul>
               <Link
-                href="/admin/repairs"
+                href="/admin/approvals"
                 className="mt-3 inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-[#038593] hover:underline"
               >
                 <span>See all approvals</span>
@@ -665,7 +788,15 @@ export const OverviewDashboard: React.FC = () => {
             </section>
 
             {/* ── Desktop KPI Cards Grid ── */}
-            <div className="hidden grid-cols-4 gap-4 lg:grid">
+            <div
+              className={`hidden gap-4 lg:grid ${
+                overviewKpis.length >= 4
+                  ? 'grid-cols-4'
+                  : overviewKpis.length === 2
+                    ? 'grid-cols-2'
+                    : 'grid-cols-1 max-w-[360px]'
+              }`}
+            >
               {overviewKpis.map((item) => (
                 <KpiCard key={item.id} item={item} />
               ))}
@@ -673,7 +804,8 @@ export const OverviewDashboard: React.FC = () => {
 
             {/* ── Row 2: Revenue and Jobs + Branch Comparison ── */}
             <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-              {/* Revenue and jobs card */}
+              {/* Revenue and jobs card (shown for All, Sales, Repair, Finance) */}
+              {(showSales || showRepair || showFinance) && (
               <section
                 aria-labelledby="revenue-jobs-heading"
                 className="flex flex-col rounded-[20px] border border-[#E4ECEE] bg-white p-5 shadow-[0_2px_10px_rgba(3,133,147,0.03)] lg:col-span-8 sm:p-6"
@@ -709,25 +841,57 @@ export const OverviewDashboard: React.FC = () => {
                     })}
                   </div>
 
-                  <div>
-                    <p className="text-[24px] font-bold tracking-[-0.02em] text-[#038593] sm:text-[26px]">
-                      {revenueView.total}
-                    </p>
-                    <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-[#E6F6F7] px-2.5 py-0.5 text-[11px] font-semibold text-[#038593]">
-                      <ArrowUp className="h-3 w-3" strokeWidth={2.5} aria-hidden="true" />
-                      <span>{revenueView.delta}</span>
-                    </span>
+                  <div className="flex flex-wrap items-end justify-between gap-3">
+                    <div>
+                      <p className="text-[24px] font-bold tracking-[-0.02em] text-[#038593] sm:text-[26px]">
+                        {revenueView.total}
+                      </p>
+                      <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-[#E6F6F7] px-2.5 py-0.5 text-[11px] font-semibold text-[#038593]">
+                        <ArrowUp className="h-3 w-3" strokeWidth={2.5} aria-hidden="true" />
+                        <span>{revenueView.delta}</span>
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-4 text-[12px]">
+                      <div>
+                        <p className="text-[11px] font-medium text-[#6B7280]">Total cost</p>
+                        <p className="font-bold text-[#DC2626]">{revenueView.totalCost}</p>
+                      </div>
+                      <div>
+                        <p className="text-[11px] font-medium text-[#6B7280]">Net profit</p>
+                        <p
+                          className={`font-bold ${
+                            (overview?.revenueSummary.totalProfit ?? 0) < 0
+                              ? 'text-[#DC2626]'
+                              : 'text-[#059669]'
+                          }`}
+                        >
+                          {revenueView.totalProfit}
+                        </p>
+                      </div>
+                    </div>
                   </div>
 
                   {/* Chart legend */}
-                  <div className="flex items-center gap-4 text-[11.5px] font-medium text-[#4B5563]">
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11.5px] font-medium text-[#4B5563]">
                     <span className="inline-flex items-center gap-1.5">
                       <span className="h-2.5 w-2.5 rounded-full bg-[#02A9B7]" />
                       Jobs completed
                     </span>
                     <span className="inline-flex items-center gap-1.5">
+                      <span className="h-2.5 w-2.5 rounded-full bg-[#6366F1]" />
+                      Sales completed
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
                       <span className="h-[2.5px] w-3.5 rounded-full bg-[#EA9127]" />
                       Revenue (LKR)
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="h-[2.5px] w-3.5 rounded-full bg-[#DC2626]" />
+                      Cost (LKR)
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="h-[2.5px] w-3.5 rounded-full bg-[#059669]" />
+                      Net profit (LKR)
                     </span>
                   </div>
                 </div>
@@ -748,8 +912,8 @@ export const OverviewDashboard: React.FC = () => {
                         />
                         <YAxis
                           yAxisId="left"
-                          domain={[0, 30]}
-                          ticks={[0, 5, 10, 15, 20, 25, 30]}
+                          allowDecimals={false}
+                          domain={[0, (max: number) => Math.max(10, Math.ceil(max / 5) * 5)]}
                           axisLine={false}
                           tickLine={false}
                           tick={{ fill: '#6B7280', fontSize: 11 }}
@@ -757,13 +921,16 @@ export const OverviewDashboard: React.FC = () => {
                         <YAxis
                           yAxisId="right"
                           orientation="right"
-                          domain={[0, 350000]}
-                          ticks={[0, 100000, 200000, 300000]}
+                          domain={['auto', 'auto']}
                           axisLine={false}
                           tickLine={false}
                           tick={{ fill: '#6B7280', fontSize: 11 }}
                           tickFormatter={(val: number) =>
-                            val === 0 ? '0.0' : `${Math.round(val / 1000)}k`
+                            val === 0
+                              ? '0.0'
+                              : Math.abs(val) >= 1000
+                                ? `${Math.round(val / 1000)}k`
+                                : `${Math.round(val)}`
                           }
                         />
                         <Tooltip
@@ -773,18 +940,27 @@ export const OverviewDashboard: React.FC = () => {
                             boxShadow: '0 8px 20px rgba(3,133,147,0.08)',
                             fontSize: '12px',
                           }}
-                          formatter={(value: number, name: string) =>
-                            name === 'revenue'
-                              ? [formatLkr(value), 'Revenue']
-                              : [value, 'Jobs completed']
-                          }
+                          formatter={(value: number, name: string) => {
+                            if (name === 'revenue') return [formatLkr(value), 'Revenue'];
+                            if (name === 'cost') return [formatLkr(value), 'Cost'];
+                            if (name === 'netProfit') return [formatLkr(value), 'Net profit'];
+                            if (name === 'sales') return [value, 'Sales completed'];
+                            return [value, 'Jobs completed'];
+                          }}
                         />
                         <Bar
                           yAxisId="left"
                           dataKey="jobs"
                           fill="#02A9B7"
                           radius={[4, 4, 0, 0]}
-                          barSize={32}
+                          barSize={18}
+                        />
+                        <Bar
+                          yAxisId="left"
+                          dataKey="sales"
+                          fill="#6366F1"
+                          radius={[4, 4, 0, 0]}
+                          barSize={18}
                         />
                         <Line
                           yAxisId="right"
@@ -794,6 +970,24 @@ export const OverviewDashboard: React.FC = () => {
                           strokeWidth={2.5}
                           dot={false}
                           activeDot={{ r: 5, fill: '#EA9127' }}
+                        />
+                        <Line
+                          yAxisId="right"
+                          type="monotone"
+                          dataKey="cost"
+                          stroke="#DC2626"
+                          strokeWidth={2.2}
+                          dot={false}
+                          activeDot={{ r: 5, fill: '#DC2626' }}
+                        />
+                        <Line
+                          yAxisId="right"
+                          type="monotone"
+                          dataKey="netProfit"
+                          stroke="#059669"
+                          strokeWidth={2.2}
+                          dot={false}
+                          activeDot={{ r: 5, fill: '#059669' }}
                         />
                       </ComposedChart>
                     </ResponsiveContainer>
@@ -805,7 +999,10 @@ export const OverviewDashboard: React.FC = () => {
                         <tr>
                           <th className="px-4 py-2.5 font-semibold">Day</th>
                           <th className="px-4 py-2.5 font-semibold">Jobs completed</th>
+                          <th className="px-4 py-2.5 font-semibold">Sales completed</th>
                           <th className="px-4 py-2.5 font-semibold text-right">Revenue (LKR)</th>
+                          <th className="px-4 py-2.5 font-semibold text-right">Cost (LKR)</th>
+                          <th className="px-4 py-2.5 font-semibold text-right">Net profit (LKR)</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[#EEF3F4]">
@@ -813,8 +1010,19 @@ export const OverviewDashboard: React.FC = () => {
                           <tr key={row.day} className="hover:bg-[#F8FBFC]">
                             <td className="px-4 py-2.5 font-medium text-[#1F2937]">{row.day}</td>
                             <td className="px-4 py-2.5 text-[#038593] font-semibold">{row.jobs}</td>
+                            <td className="px-4 py-2.5 text-[#6366F1] font-semibold">{row.sales}</td>
                             <td className="px-4 py-2.5 text-right text-[#1F2937]">
                               {formatLkr(row.revenue)}
+                            </td>
+                            <td className="px-4 py-2.5 text-right text-[#DC2626]">
+                              {formatLkr(row.cost)}
+                            </td>
+                            <td
+                              className={`px-4 py-2.5 text-right font-semibold ${
+                                row.netProfit < 0 ? 'text-[#DC2626]' : 'text-[#059669]'
+                              }`}
+                            >
+                              {formatLkr(row.netProfit)}
                             </td>
                           </tr>
                         ))}
@@ -842,11 +1050,14 @@ export const OverviewDashboard: React.FC = () => {
                   </Link>
                 </div>
               </section>
+              )}
 
               {/* Branch comparison card */}
               <section
                 aria-labelledby="branch-comparison-heading"
-                className="flex flex-col justify-between rounded-[20px] border border-[#E4ECEE] bg-white p-5 shadow-[0_2px_10px_rgba(3,133,147,0.03)] lg:col-span-4 sm:p-6"
+                className={`flex flex-col justify-between rounded-[20px] border border-[#E4ECEE] bg-white p-5 shadow-[0_2px_10px_rgba(3,133,147,0.03)] sm:p-6 ${
+                  showSales || showRepair || showFinance ? 'lg:col-span-4' : 'lg:col-span-12'
+                }`}
               >
                 <div>
                 <h3
@@ -879,16 +1090,22 @@ export const OverviewDashboard: React.FC = () => {
                           <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[#9CA3AF]" aria-hidden="true" />
                         </div>
 
-                        <div className="mt-1.5 flex items-center justify-between gap-2">
+                        <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2">
                           <span className="text-[11px] text-[#6B7280] lg:hidden">
                             {formatLkr(branch.revenue)}
                           </span>
-                          {branch.lowStock > 0 && (
-                            <span className="inline-flex items-center gap-1 rounded-[6px] bg-[#FDF1E0] px-2 py-0.5 text-[10.5px] font-semibold text-[#B45309]">
-                              <Briefcase className="h-2.5 w-2.5" aria-hidden="true" />
-                              {branch.lowStock} low stock
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {branch.lowStock > 0 && (
+                              <span className="inline-flex items-center gap-1 rounded-[6px] bg-[#FDF1E0] px-2 py-0.5 text-[10.5px] font-semibold text-[#B45309]">
+                                <Briefcase className="h-2.5 w-2.5" aria-hidden="true" />
+                                {branch.lowStock} low stock
+                              </span>
+                            )}
+                            <span className="inline-flex items-center gap-1 rounded-[6px] bg-[#E6F6F7] px-2 py-0.5 text-[10.5px] font-semibold text-[#038593]">
+                              <Wrench className="h-2.5 w-2.5" aria-hidden="true" />
+                              {branch.pendingRepairs} pending
                             </span>
-                          )}
+                          </div>
                         </div>
                       </li>
                     );
@@ -908,11 +1125,15 @@ export const OverviewDashboard: React.FC = () => {
             </div>
 
             {/* ── Row 3: Repair Snapshot + Inventory Snapshot + Team Performance ── */}
+            {(showRepair || showInventory || showUsers) && (
             <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
               {/* Repair snapshot */}
+              {showRepair && (
               <section
                 aria-labelledby="repair-snapshot-heading"
-                className="flex flex-col justify-between rounded-[20px] border border-[#E4ECEE] bg-white p-5 shadow-[0_2px_10px_rgba(3,133,147,0.03)] lg:col-span-5"
+                className={`flex flex-col justify-between rounded-[20px] border border-[#E4ECEE] bg-white p-5 shadow-[0_2px_10px_rgba(3,133,147,0.03)] ${
+                  showInventory ? 'lg:col-span-5' : 'lg:col-span-7'
+                }`}
               >
                 <div>
                   <div className="flex items-center justify-between gap-2">
@@ -936,29 +1157,44 @@ export const OverviewDashboard: React.FC = () => {
                   <div className="mt-4 flex items-center gap-4 sm:gap-6">
                     {/* Donut chart with centered total */}
                     <div className="relative h-[132px] w-[132px] shrink-0">
-                      <ResponsiveContainer width="100%" height="100%">
-                        <PieChart>
-                          <Pie
-                            data={repairSnapshotSegments}
-                            dataKey="value"
-                            nameKey="name"
-                            cx="50%"
-                            cy="50%"
-                            innerRadius={44}
-                            outerRadius={60}
-                            paddingAngle={1.5}
-                            stroke="none"
-                          >
-                            {repairSnapshotSegments.map((seg) => (
-                              <Cell key={seg.name} fill={seg.color} />
-                            ))}
-                          </Pie>
-                          <Tooltip />
-                        </PieChart>
-                      </ResponsiveContainer>
-                      <span className="pointer-events-none absolute inset-0 flex items-center justify-center text-[24px] font-bold text-[#038593]">
+                      <span className="pointer-events-none absolute inset-0 z-0 flex items-center justify-center text-[24px] font-bold text-[#038593]">
                         {overview?.repairSnapshot.total ?? 0}
                       </span>
+                      <div className="relative z-10 h-full w-full">
+                        <ResponsiveContainer width="100%" height="100%">
+                          <PieChart>
+                            <Pie
+                              data={repairSnapshotSegments}
+                              dataKey="value"
+                              nameKey="name"
+                              cx="50%"
+                              cy="50%"
+                              innerRadius={44}
+                              outerRadius={60}
+                              paddingAngle={1.5}
+                              stroke="none"
+                            >
+                              {repairSnapshotSegments.map((seg) => (
+                                <Cell key={seg.name} fill={seg.color} />
+                              ))}
+                            </Pie>
+                            <Tooltip
+                              allowEscapeViewBox={{ x: true, y: true }}
+                              wrapperStyle={{ zIndex: 50, pointerEvents: 'none' }}
+                              contentStyle={{
+                                borderRadius: '10px',
+                                border: '1px solid #DDE7E9',
+                                boxShadow: '0 8px 20px rgba(3,133,147,0.12)',
+                                fontSize: '12px',
+                                padding: '6px 10px',
+                                backgroundColor: '#FFFFFF',
+                                whiteSpace: 'nowrap',
+                              }}
+                              formatter={(value: number, name: string) => [`${value} jobs`, name]}
+                            />
+                          </PieChart>
+                        </ResponsiveContainer>
+                      </div>
                     </div>
 
                     {/* Legend */}
@@ -991,11 +1227,15 @@ export const OverviewDashboard: React.FC = () => {
                   <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                 </Link>
               </section>
+              )}
 
               {/* Inventory snapshot */}
+              {showInventory && (
               <section
                 aria-labelledby="inventory-snapshot-heading"
-                className="flex flex-col justify-between rounded-[20px] border border-[#E4ECEE] bg-white p-5 shadow-[0_2px_10px_rgba(3,133,147,0.03)] lg:col-span-3"
+                className={`flex flex-col justify-between rounded-[20px] border border-[#E4ECEE] bg-white p-5 shadow-[0_2px_10px_rgba(3,133,147,0.03)] ${
+                  showRepair ? 'lg:col-span-3' : 'lg:col-span-12'
+                }`}
               >
                 <div>
                   <span className="inline-flex items-center gap-1.5 rounded-full bg-[#FDF1E0] px-2.5 py-1 text-[11.5px] font-semibold text-[#B45309]">
@@ -1046,11 +1286,15 @@ export const OverviewDashboard: React.FC = () => {
                   <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                 </Link>
               </section>
+              )}
 
               {/* Team performance */}
+              {(showRepair || showUsers) && (
               <section
                 aria-labelledby="team-performance-heading"
-                className="flex flex-col justify-between rounded-[20px] border border-[#E4ECEE] bg-white p-5 shadow-[0_2px_10px_rgba(3,133,147,0.03)] lg:col-span-4"
+                className={`flex flex-col justify-between rounded-[20px] border border-[#E4ECEE] bg-white p-5 shadow-[0_2px_10px_rgba(3,133,147,0.03)] ${
+                  showInventory && showRepair ? 'lg:col-span-4' : showRepair ? 'lg:col-span-5' : 'lg:col-span-12'
+                }`}
               >
                 <div>
                   <h3
@@ -1102,7 +1346,9 @@ export const OverviewDashboard: React.FC = () => {
                   <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                 </Link>
               </section>
+              )}
             </div>
+            )}
 
             {/* ── Row 4: Recent Activity ── */}
             <section
@@ -1143,7 +1389,7 @@ export const OverviewDashboard: React.FC = () => {
 
               <div className="mt-2 flex lg:justify-end">
                 <Link
-                  href="/admin/settings"
+                  href="/admin/audit-log"
                   className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-[#038593] hover:underline"
                 >
                   <span>Audit log</span>

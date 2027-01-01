@@ -13,14 +13,17 @@ import {
   Search,
   Settings,
   Store,
+  Users,
+  Wallet,
   Wrench,
   X,
 } from 'lucide-react';
 import {
-  BRANCH_MODAL_ITEMS,
   DEPARTMENT_MODAL_ITEMS,
+  type BranchModalItem,
   type DepartmentModalItem,
 } from './modal-data';
+import { useGetOverviewDashboardQuery } from '@/services/api/overviewApiSlice';
 
 interface BranchFilterModalProps {
   open: boolean;
@@ -39,6 +42,35 @@ export const BranchFilterModal: React.FC<BranchFilterModalProps> = ({
 }) => {
   const [query, setQuery] = useState('');
   const [draft, setDraft] = useState(selectedBranch);
+  const { data: overviewRes } = useGetOverviewDashboardQuery({
+    range: '7d',
+    branch: 'All branches',
+  });
+
+  const liveBranches: BranchModalItem[] = useMemo(() => {
+    const comparisons = overviewRes?.data.branchComparison ?? [];
+    const totalLowStock = comparisons.reduce((sum, b) => sum + b.lowStock, 0);
+    const items: BranchModalItem[] = [
+      {
+        id: 'all',
+        name: 'All branches',
+        shortName: 'All branches',
+        subtitle: `${comparisons.length} active branches`,
+        lowStock: totalLowStock > 0 ? totalLowStock : undefined,
+      },
+      ...comparisons.map((b, idx) => ({
+        id: b.id,
+        name: b.name,
+        shortName: b.name,
+        code: b.name.slice(0, 3).toUpperCase(),
+        city: b.name,
+        roleTag: 'Admin',
+        isPrimary: idx === 0,
+        lowStock: b.lowStock > 0 ? b.lowStock : undefined,
+      })),
+    ];
+    return items;
+  }, [overviewRes]);
 
   React.useEffect(() => {
     if (open) {
@@ -48,15 +80,15 @@ export const BranchFilterModal: React.FC<BranchFilterModalProps> = ({
   }, [open, selectedBranch]);
 
   const filtered = useMemo(() => {
-    if (!query.trim()) return BRANCH_MODAL_ITEMS;
+    if (!query.trim()) return liveBranches;
     const q = query.toLowerCase();
-    return BRANCH_MODAL_ITEMS.filter(
+    return liveBranches.filter(
       (b) =>
         b.name.toLowerCase().includes(q) ||
         b.code?.toLowerCase().includes(q) ||
         b.city?.toLowerCase().includes(q),
     );
-  }, [query]);
+  }, [query, liveBranches]);
 
   if (!open) return null;
 
@@ -297,6 +329,10 @@ function DepartmentIcon({ variant }: { variant: DepartmentModalItem['variant'] }
       return <Package className="h-4 w-4" />;
     case 'sales':
       return <BarChart2 className="h-4 w-4" />;
+    case 'users':
+      return <Users className="h-4 w-4" />;
+    case 'finance':
+      return <Wallet className="h-4 w-4" />;
   }
 }
 

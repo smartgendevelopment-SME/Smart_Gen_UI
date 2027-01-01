@@ -23,6 +23,7 @@ import { OverviewSidebar } from '@/components/admin/overview/overview-sidebar';
 import { OverviewHeader } from '@/components/admin/overview/overview-header';
 import { ManageStocksModal } from '@/components/admin/overview/modals/manage-stocks-modal';
 import type { DateRangeKey } from '@/components/admin/overview/overview-data';
+import { useSelectedBranch } from '@/hooks/useSelectedBranch';
 import {
   formatInvLkr,
   type InventoryItemRow,
@@ -85,7 +86,7 @@ function ItemVisual({ visual }: { visual: InventoryItemRow['visual'] }) {
 export const InventoryDashboard: React.FC = () => {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [selectedBranch, setSelectedBranch] = useState('All branches');
+  const [selectedBranch, setSelectedBranch] = useSelectedBranch();
   const [selectedDepartment, setSelectedDepartment] = useState('All departments');
   const [dateRange, setDateRange] = useState<DateRangeKey>('7d');
   const [headerSearch, setHeaderSearch] = useState('');
@@ -157,6 +158,7 @@ export const InventoryDashboard: React.FC = () => {
         <OverviewHeader
           title="Inventory"
           showDateRange={false}
+          showDepartment={false}
           selectedBranch={selectedBranch}
           onBranchChange={setSelectedBranch}
           selectedDepartment={selectedDepartment}

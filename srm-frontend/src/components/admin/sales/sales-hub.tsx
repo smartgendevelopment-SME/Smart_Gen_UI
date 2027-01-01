@@ -1,17 +1,28 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { OverviewSidebar } from '@/components/admin/overview/overview-sidebar';
 import { OverviewHeader } from '@/components/admin/overview/overview-header';
 import type { DateRangeKey } from '@/components/admin/overview/overview-data';
+import type { CustomDateRange } from '@/components/admin/overview/modals/date-range-popover';
+import { useSelectedBranch } from '@/hooks/useSelectedBranch';
+import { useSelectedDepartment } from '@/hooks/useSelectedDepartment';
 import {
+  computeItemDiscount,
   type CartItem,
   type HeldSale,
+  type PosCustomerSelection,
   type PosProduct,
+  type PosReceiptData,
   type SalesTabKey,
 } from './sales-data';
-import { useGetSalesScreenQuery } from '@/services/api/adminScreensApiSlice';
+import {
+  useCheckoutPosSaleMutation,
+  useGetSalesScreenQuery,
+} from '@/services/api/adminScreensApiSlice';
 import { PosNewSale } from './pos-new-sale';
+import { PosConfirmSale } from './pos-confirm-sale';
+import { PosSaleCompleteModal } from './pos-sale-complete-modal';
 import { HeldSalesView } from './held-sales-view';
 import { SalesDashboardView } from './sales-dashboard-view';
 import { toast } from 'sonner';
@@ -20,34 +31,66 @@ export const SalesHub: React.FC = () => {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<SalesTabKey>('new-sale');
-  const [selectedBranch, setSelectedBranch] = useState('All branches');
-  const [selectedDepartment, setSelectedDepartment] = useState('All departments');
+  const [selectedBranch, setSelectedBranch] = useSelectedBranch();
+  const [selectedDepartment, setSelectedDepartment] = useSelectedDepartment();
   const [dateRange, setDateRange] = useState<DateRangeKey>('7d');
+  const [customDateRange, setCustomDateRange] = useState<CustomDateRange | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
 
-  const { data: salesRes, isLoading: isSalesLoading } = useGetSalesScreenQuery({ branch: selectedBranch });
-  const liveProducts: PosProduct[] = (salesRes?.data.products ?? []).map((p) => ({
-    id: p.id,
-    name: p.name,
-    sku: p.sku,
-    category: p.category,
-    price: p.price,
-    stock: p.stock,
-    visual:
-      p.visual === 'screen'
-        ? 'oled'
-        : p.visual === 'charger'
-          ? 'charger'
-          : p.visual === 'battery'
-            ? 'powerbank'
-            : p.visual === 'glass'
-              ? 'lcd'
-              : 'case',
-    frequent: p.stock >= 10,
-  }));
+  const {
+    data: salesRes,
+    isLoading: isSalesLoading,
+    isFetching: isSalesFetching,
+    isError: isSalesError,
+    refetch: refetchSales,
+  } = useGetSalesScreenQuery({
+    branch: selectedBranch,
+    range: dateRange,
+    department: selectedDepartment,
+    ...(dateRange === 'custom' && customDateRange
+      ? { startDate: customDateRange.startDate, endDate: customDateRange.endDate }
+      : {}),
+  });
+
+  const liveProducts: PosProduct[] = useMemo(
+    () =>
+      (salesRes?.data.products ?? []).map((p) => ({
+        id: p.id,
+        name: p.name,
+        sku: p.sku,
+        category: p.category,
+        branch: p.branch,
+        price: Number(p.price ?? 0),
+        stock: Number(p.stock ?? 0),
+        visual:
+          p.visual === 'screen'
+            ? 'oled'
+            : p.visual === 'charger'
+              ? 'charger'
+              : p.visual === 'battery'
+                ? 'powerbank'
+                : p.visual === 'glass'
+                  ? 'lcd'
+                  : 'case',
+        frequent: Number(p.stock ?? 0) >= 10,
+      })),
+    [salesRes],
+  );
 
   // POS cart starts empty so the right cart opens automatically when a product is selected
   const [cart, setCart] = useState<CartItem[]>([]);
+  const [posStep, setPosStep] = useState<'cart' | 'confirm'>('cart');
+  const [customer, setCustomer] = useState<PosCustomerSelection>({
+    id: null,
+    name: 'Walk-in customer',
+  });
+  const [orderDiscountMode, setOrderDiscountMode] = useState<'%' | 'LKR'>('LKR');
+  const [orderDiscountValue, setOrderDiscountValue] = useState(0);
+  const [posNote, setPosNote] = useState('');
+  const [customerModalRequest, setCustomerModalRequest] = useState(false);
+  const [completedReceipt, setCompletedReceipt] = useState<PosReceiptData | null>(null);
+  const [checkoutPosSale, { isLoading: isCheckingOut }] = useCheckoutPosSaleMutation();
+
   const [localHeldSales, setLocalHeldSales] = useState<HeldSale[]>([]);
   const [dismissedHeldIds, setDismissedHeldIds] = useState<string[]>([]);
   // Held detail drawer starts closed so it opens automatically when a held sale is selected
@@ -84,16 +127,97 @@ export const SalesHub: React.FC = () => {
 
   const activeHeldCount = heldSales.filter((s) => !s.expired).length;
 
-  const handleAddProduct = (product: PosProduct) => {
+  const handleAddProductWithOptions = (
+    product: PosProduct,
+    qty: number,
+    discountMode: '%' | 'LKR',
+    discountValue: number,
+  ) => {
     setCart((prev) => {
       const existing = prev.find((i) => i.product.id === product.id);
       if (existing) {
         return prev.map((i) =>
-          i.product.id === product.id ? { ...i, quantity: i.quantity + 1 } : i,
+          i.product.id === product.id
+            ? { ...i, quantity: qty, discountMode, discountValue }
+            : i,
         );
       }
-      return [...prev, { product, quantity: 1 }];
+      return [...prev, { product, quantity: qty, discountMode, discountValue }];
     });
+  };
+
+  const handleUpdateItemDiscount = (
+    productId: string,
+    discountMode: '%' | 'LKR',
+    discountValue: number,
+  ) => {
+    setCart((prev) =>
+      prev.map((i) =>
+        i.product.id === productId ? { ...i, discountMode, discountValue } : i,
+      ),
+    );
+  };
+
+  const cartSubtotal = useMemo(
+    () => cart.reduce((sum, i) => sum + i.product.price * i.quantity, 0),
+    [cart],
+  );
+  const cartItemDiscounts = useMemo(
+    () => cart.reduce((sum, i) => sum + computeItemDiscount(i), 0),
+    [cart],
+  );
+  const afterItemDisc = Math.max(0, cartSubtotal - cartItemDiscounts);
+  const cartOrderDiscount = useMemo(() => {
+    if (!orderDiscountValue || orderDiscountValue <= 0) return 0;
+    if (orderDiscountMode === '%') {
+      return Math.min(afterItemDisc, Math.round((afterItemDisc * Math.min(100, orderDiscountValue)) / 100));
+    }
+    return Math.min(afterItemDisc, orderDiscountValue);
+  }, [afterItemDisc, orderDiscountMode, orderDiscountValue]);
+  const cartTotalDue = Math.max(0, afterItemDisc - cartOrderDiscount);
+
+  const handleCompleteSale = async (
+    payments: Array<{
+      method: 'CASH' | 'CARD' | 'BANK_TRANSFER';
+      amount: number;
+      bankName?: string;
+      referenceLast4?: string;
+    }>,
+  ) => {
+    try {
+      const res = await checkoutPosSale({
+        branch: selectedBranch,
+        customerId: customer.id,
+        customerName: customer.name,
+        customerPhone: customer.phone,
+        repairId: customer.repairId,
+        items: cart.map((c) => ({
+          partId: c.product.id,
+          name: c.product.name,
+          sku: c.product.sku,
+          qty: c.quantity,
+          unitPrice: c.product.price,
+          discountAmount: computeItemDiscount(c),
+        })),
+        subtotal: cartSubtotal,
+        itemDiscounts: cartItemDiscounts,
+        orderDiscount: cartOrderDiscount,
+        vatAmount: 0,
+        total: cartTotalDue,
+        notes: posNote,
+        payments,
+      }).unwrap();
+
+      setCompletedReceipt(res.data);
+      setCart([]);
+      setPosStep('cart');
+      setOrderDiscountValue(0);
+      setPosNote('');
+      setCustomer({ id: null, name: 'Walk-in customer' });
+      toast.success(`Sale ${res.data.invoiceRef} completed!`);
+    } catch (err: any) {
+      toast.error(err?.data?.message || 'Could not complete sale');
+    }
   };
 
   const handleUpdateQty = (productId: string, delta: number) => {
@@ -306,24 +430,103 @@ export const SalesHub: React.FC = () => {
               >
                 Today
               </button>
-            </div>
-          </div>
-        </div>
+              <PosSaleCompleteModal
+        receipt={completedReceipt}
+        onClose={() => setCompletedReceipt(null)}
+        onViewInvoices={() => {
+          setCompletedReceipt(null);
+          setActiveTab('dashboard');
+        }}
+        onNewSale={() => {
+          setCompletedReceipt(null);
+          setPosStep('cart');
+          setActiveTab('new-sale');
+        }}
+      />
+    </div>
+            <PosSaleCompleteModal
+        receipt={completedReceipt}
+        onClose={() => setCompletedReceipt(null)}
+        onViewInvoices={() => {
+          setCompletedReceipt(null);
+          setActiveTab('dashboard');
+        }}
+        onNewSale={() => {
+          setCompletedReceipt(null);
+          setPosStep('cart');
+          setActiveTab('new-sale');
+        }}
+      />
+    </div>
+          <PosSaleCompleteModal
+        receipt={completedReceipt}
+        onClose={() => setCompletedReceipt(null)}
+        onViewInvoices={() => {
+          setCompletedReceipt(null);
+          setActiveTab('dashboard');
+        }}
+        onNewSale={() => {
+          setCompletedReceipt(null);
+          setPosStep('cart');
+          setActiveTab('new-sale');
+        }}
+      />
+    </div>
 
         {/* Active Tab View */}
         <main className="flex-1 px-4 pb-10 pt-3 sm:px-6 lg:px-7 lg:pt-4">
           <div className="mx-auto w-full max-w-[1440px]">
-            {activeTab === 'new-sale' && (
+            {activeTab === 'new-sale' && posStep === 'cart' && (
               <PosNewSale
+                branchName={selectedBranch}
                 products={liveProducts}
-                isLoading={isSalesLoading && liveProducts.length === 0}
+                isLoading={(isSalesLoading || isSalesFetching) && liveProducts.length === 0}
+                isError={isSalesError}
+                onRetry={() => refetchSales()}
                 cart={cart}
-                onAddProduct={handleAddProduct}
+                customer={customer}
+                onCustomerChange={setCustomer}
+                discountMode={orderDiscountMode}
+                onDiscountModeChange={setOrderDiscountMode}
+                discountValue={orderDiscountValue}
+                onDiscountValueChange={setOrderDiscountValue}
+                note={posNote}
+                onNoteChange={setPosNote}
+                onAddProductWithOptions={handleAddProductWithOptions}
                 onUpdateQty={handleUpdateQty}
+                onUpdateItemDiscount={handleUpdateItemDiscount}
                 onRemoveItem={handleRemoveItem}
-                onClearCart={() => setCart([])}
+                onClearCart={() => {
+                  setCart([]);
+                  setOrderDiscountValue(0);
+                  setPosNote('');
+                }}
                 onHoldSale={handleHoldSale}
-                onCharge={() => setCart([])}
+                onProceedToConfirm={() => setPosStep('confirm')}
+                customerModalRequest={customerModalRequest}
+                onCustomerModalHandled={() => setCustomerModalRequest(false)}
+              />
+            )}
+
+            {activeTab === 'new-sale' && posStep === 'confirm' && (
+              <PosConfirmSale
+                branchName={selectedBranch}
+                cart={cart}
+                customer={customer}
+                onChangeCustomer={() => {
+                  setPosStep('cart');
+                  setCustomerModalRequest(true);
+                }}
+                subtotal={cartSubtotal}
+                itemDiscounts={cartItemDiscounts}
+                orderDiscount={cartOrderDiscount}
+                vatAmount={0}
+                totalDue={cartTotalDue}
+                note={posNote}
+                onNoteChange={setPosNote}
+                onBackToCart={() => setPosStep('cart')}
+                isSubmitting={isCheckingOut}
+                onConfirmSale={handleCompleteSale}
               />
             )}
 
@@ -340,15 +543,61 @@ export const SalesHub: React.FC = () => {
 
             {activeTab === 'dashboard' && (
               <SalesDashboardView
-                summary={salesRes?.data.summary}
-                liveInvoices={salesRes?.data.invoices}
+                salesData={salesRes?.data}
+                selectedBranch={selectedBranch}
+                selectedDepartment={selectedDepartment}
+                dateRange={dateRange}
+                onDateRangeChange={setDateRange}
+                customDateRange={customDateRange}
+                onCustomDateRangeChange={setCustomDateRange}
+                searchQuery={searchQuery}
+                heldCount={activeHeldCount}
                 onNewSale={() => setActiveTab('new-sale')}
                 onOpenHeld={() => setActiveTab('held')}
               />
             )}
-          </div>
+            <PosSaleCompleteModal
+        receipt={completedReceipt}
+        onClose={() => setCompletedReceipt(null)}
+        onViewInvoices={() => {
+          setCompletedReceipt(null);
+          setActiveTab('dashboard');
+        }}
+        onNewSale={() => {
+          setCompletedReceipt(null);
+          setPosStep('cart');
+          setActiveTab('new-sale');
+        }}
+      />
+    </div>
         </main>
-      </div>
+        <PosSaleCompleteModal
+        receipt={completedReceipt}
+        onClose={() => setCompletedReceipt(null)}
+        onViewInvoices={() => {
+          setCompletedReceipt(null);
+          setActiveTab('dashboard');
+        }}
+        onNewSale={() => {
+          setCompletedReceipt(null);
+          setPosStep('cart');
+          setActiveTab('new-sale');
+        }}
+      />
+    </div>
+      <PosSaleCompleteModal
+        receipt={completedReceipt}
+        onClose={() => setCompletedReceipt(null)}
+        onViewInvoices={() => {
+          setCompletedReceipt(null);
+          setActiveTab('dashboard');
+        }}
+        onNewSale={() => {
+          setCompletedReceipt(null);
+          setPosStep('cart');
+          setActiveTab('new-sale');
+        }}
+      />
     </div>
   );
 };

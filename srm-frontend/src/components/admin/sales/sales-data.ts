@@ -4,7 +4,8 @@ export interface PosProduct {
   id: string;
   name: string;
   sku: string;
-  category: 'Screens' | 'Batteries' | 'Chargers' | 'Cases' | 'Cables' | 'Accessories';
+  category: string;
+  branch?: string;
   frequent?: boolean;
   price: number;
   stock: number;
@@ -26,7 +27,76 @@ export interface PosProduct {
 export interface CartItem {
   product: PosProduct;
   quantity: number;
+  discountMode?: '%' | 'LKR';
+  discountValue?: number;
 }
+
+export function computeItemDiscount(item: CartItem): number {
+  const lineGross = item.product.price * item.quantity;
+  const val = Number(item.discountValue ?? 0);
+  if (!val || val <= 0) return 0;
+  if (item.discountMode === '%') {
+    return Math.min(lineGross, Math.round((lineGross * Math.min(100, val)) / 100));
+  }
+  return Math.min(lineGross, val);
+}
+
+export interface PosCustomerSelection {
+  id: string | null;
+  name: string;
+  phone?: string;
+  repairId?: string | null;
+  repairRef?: string | null;
+}
+
+export interface PosReceiptData {
+  invoiceRef: string;
+  issuedAt: string;
+  branchName: string;
+  branchAddress: string;
+  branchPhone: string;
+  cashierName: string;
+  customer: { id: string | null; name: string; phoneSuffix?: string };
+  items: Array<{
+    partId: string;
+    name: string;
+    sku: string;
+    qty: number;
+    unitPrice: number;
+    discountAmount: number;
+  }>;
+  subtotal: number;
+  itemDiscounts: number;
+  orderDiscount: number;
+  vatAmount: number;
+  total: number;
+  totalPaid: number;
+  changeGiven: number;
+  notes: string;
+  payments: Array<{
+    id: string;
+    reference: string;
+    method: 'CASH' | 'CARD' | 'BANK_TRANSFER';
+    tendered: number;
+    applied: number;
+    bankName: string | null;
+    referenceLast4: string | null;
+  }>;
+}
+
+export const SRI_LANKAN_BANKS = [
+  'Sampath Bank',
+  'Commercial Bank',
+  'HNB',
+  'Bank of Ceylon',
+  "People's Bank",
+  'Seylan Bank',
+  'Nations Trust Bank',
+  'DFCC Bank',
+  'NDB Bank',
+  'HSBC',
+  'FriMi',
+] as const;
 
 export interface HeldSaleItem {
   id: string;
