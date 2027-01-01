@@ -1,14 +1,17 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AlertCircle,
   Barcode,
   ChevronUp,
   LayoutGrid,
   List,
   Minus,
+  Package,
   PauseCircle,
   Plus,
+  RefreshCw,
   Search,
   User,
   Wrench,
@@ -18,11 +21,13 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
-  POS_CATEGORIES,
+  computeItemDiscount,
   formatSaleLkr,
   type CartItem,
+  type PosCustomerSelection,
   type PosProduct,
 } from './sales-data';
+import { useGetSalesCustomersQuery } from '@/services/api/adminScreensApiSlice';
 
 function ProductThumb({
   visual,
@@ -151,51 +156,128 @@ function ProductThumb({
 }
 
 interface PosNewSaleProps {
+  branchName?: string;
   products?: PosProduct[];
   isLoading?: boolean;
+  isError?: boolean;
+  onRetry?: () => void;
   cart: CartItem[];
-  onAddProduct: (product: PosProduct) => void;
+  customer: PosCustomerSelection;
+  onCustomerChange: (customer: PosCustomerSelection) => void;
+  discountMode: '%' | 'LKR';
+  onDiscountModeChange: (m: '%' | 'LKR') => void;
+  discountValue: number;
+  onDiscountValueChange: (v: number) => void;
+  note: string;
+  onNoteChange: (n: string) => void;
+  onAddProductWithOptions: (
+    product: PosProduct,
+    qty: number,
+    discountMode: '%' | 'LKR',
+    discountValue: number,
+  ) => void;
   onUpdateQty: (productId: string, delta: number) => void;
+  onUpdateItemDiscount: (
+    productId: string,
+    discountMode: '%' | 'LKR',
+    discountValue: number,
+  ) => void;
   onRemoveItem: (productId: string) => void;
   onClearCart: () => void;
   onHoldSale: (note: string, discountAmount: number) => void;
-  onCharge: (total: number) => void;
+  onProceedToConfirm: () => void;
+  customerModalRequest?: boolean;
+  onCustomerModalHandled?: () => void;
 }
 
 export const PosNewSale: React.FC<PosNewSaleProps> = ({
+  branchName = 'All branches',
   products = [],
   isLoading = false,
+  isError = false,
+  onRetry,
   cart,
-  onAddProduct,
+  customer,
+  onCustomerChange,
+  discountMode,
+  onDiscountModeChange,
+  discountValue,
+  onDiscountValueChange,
+  note,
+  onNoteChange,
+  onAddProductWithOptions,
   onUpdateQty,
+  onUpdateItemDiscount,
   onRemoveItem,
   onClearCart,
   onHoldSale,
-  onCharge,
+  onProceedToConfirm,
+  customerModalRequest = false,
+  onCustomerModalHandled,
 }) => {
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState<string>('All');
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
-  const [discountMode, setDiscountMode] = useState<'%' | 'LKR'>('LKR');
-  const [discountValue, setDiscountValue] = useState(0);
-  const [note, setNote] = useState('');
   const [mobileCartOpen, setMobileCartOpen] = useState(false);
+
+  // Product quick-add modal (asks quantity + optional product-specific discount)
+  const [modalProduct, setModalProduct] = useState<PosProduct | null>(null);
+  const [modalQty, setModalQty] = useState(1);
+  const [modalDiscMode, setModalDiscMode] = useState<'%' | 'LKR'>('LKR');
+  const [modalDiscValue, setModalDiscValue] = useState(0);
+
+  // Customer / Repair job picker modal
+  const [pickerMode, setPickerMode] = useState<'customer' | 'repair' | null>(null);
+  const [newCustName, setNewCustName] = useState('');
+  const [newCustPhone, setNewCustPhone] = useState('');
+  const [editingItemDiscId, setEditingItemDiscId] = useState<string | null>(null);
+
+  const { data: custRes } = useGetSalesCustomersQuery(
+    { branch: branchName },
+    { skip: pickerMode === null },
+  );
+
+  useEffect(() => {
+    if (customerModalRequest) {
+      setPickerMode('customer');
+      onCustomerModalHandled?.();
+    }
+  }, [customerModalRequest, onCustomerModalHandled]);
+
+  const openProductModal = (product: PosProduct) => {
+    const existing = cart.find((c) => c.product.id === product.id);
+    setModalProduct(product);
+    setModalQty(existing ? existing.quantity : 1);
+    setModalDiscMode(existing?.discountMode ?? 'LKR');
+    setModalDiscValue(existing?.discountValue ?? 0);
+  };
+
+  const dynamicCategories = useMemo(() => {
+    const unique = Array.from(
+      new Set(products.map((p) => p.category).filter(Boolean)),
+    ).sort((a, b) => a.localeCompare(b));
+    return ['All', 'Frequent', ...unique];
+  }, [products]);
+
+  useEffect(() => {
+    if (category !== 'All' && category !== 'Frequent' && !dynamicCategories.includes(category)) {
+      setCategory('All');
+    }
+  }, [category, dynamicCategories]);
 
   const filteredProducts = useMemo(() => {
     const q = search.trim().toLowerCase();
+    const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
     return products.filter((p) => {
       if (category === 'Frequent' && !p.frequent) return false;
       if (category !== 'All' && category !== 'Frequent' && p.category !== category) {
         return false;
       }
-      if (!q) return true;
-      return (
-        p.name.toLowerCase().includes(q) ||
-        p.sku.toLowerCase().includes(q) ||
-        p.category.toLowerCase().includes(q)
-      );
+      if (tokens.length === 0) return true;
+      const haystack = `${p.name} ${p.sku} ${p.category}`.toLowerCase();
+      return tokens.every((tok) => haystack.includes(tok));
     });
-  }, [search, category]);
+  }, [products, search, category]);
 
   const qtyById = useMemo(() => {
     const map: Record<string, number> = {};
@@ -211,33 +293,35 @@ export const PosNewSale: React.FC<PosNewSaleProps> = ({
     () => cart.reduce((sum, item) => sum + item.product.price * item.quantity, 0),
     [cart],
   );
+  const itemDiscountsTotal = useMemo(
+    () => cart.reduce((sum, item) => sum + computeItemDiscount(item), 0),
+    [cart],
+  );
+  const afterItemDiscounts = Math.max(0, subtotal - itemDiscountsTotal);
   const discountAmount = useMemo(() => {
-    if (!discountValue) return 0;
+    if (!discountValue || discountValue <= 0) return 0;
     if (discountMode === '%') {
-      return Math.min(subtotal, Math.round((subtotal * discountValue) / 100));
+      return Math.min(afterItemDiscounts, Math.round((afterItemDiscounts * Math.min(100, discountValue)) / 100));
     }
-    return Math.min(subtotal, discountValue);
-  }, [subtotal, discountMode, discountValue]);
-  const total = Math.max(0, subtotal - discountAmount);
+    return Math.min(afterItemDiscounts, discountValue);
+  }, [afterItemDiscounts, discountMode, discountValue]);
+  const total = Math.max(0, afterItemDiscounts - discountAmount);
 
   const isCartVisible = cart.length > 0;
 
   const handleHoldClick = () => {
     if (cart.length === 0) return;
-    onHoldSale(note, discountAmount);
-    setNote('');
-    setDiscountValue(0);
+    onHoldSale(note, itemDiscountsTotal + discountAmount);
+    onNoteChange('');
+    onDiscountValueChange(0);
     setMobileCartOpen(false);
     toast.success('Sale placed on hold');
   };
 
   const handleChargeClick = () => {
     if (cart.length === 0) return;
-    onCharge(total);
-    setNote('');
-    setDiscountValue(0);
     setMobileCartOpen(false);
-    toast.success(`Charged ${formatSaleLkr(total)} successfully!`);
+    onProceedToConfirm();
   };
 
   const cartPanel = (
@@ -261,85 +345,137 @@ export const PosNewSale: React.FC<PosNewSaleProps> = ({
 
       {/* Customer row */}
       <div className="mt-3 flex items-center justify-between gap-2">
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-[#F1F5F6] px-3 py-1 text-[11.5px] font-medium text-[#4B5563]">
-          <User className="h-3.5 w-3.5" aria-hidden="true" />
-          Walk-in customer
+        <span className="inline-flex max-w-[190px] items-center gap-1.5 truncate rounded-full bg-[#F1F5F6] px-3 py-1 text-[11.5px] font-medium text-[#4B5563]">
+          <User className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span className="truncate">{customer.name}</span>
         </span>
         <button
           type="button"
-          onClick={() => toast.info('Customer picker ready for integration')}
+          onClick={() => setPickerMode('customer')}
           className="text-[12px] font-semibold text-[#038593] hover:underline"
         >
-          Add customer
+          {customer.id ? 'Change' : 'Add customer'}
         </button>
       </div>
 
       {/* From repair job button */}
       <button
         type="button"
-        onClick={() => toast.info('Select a repair job to import its parts')}
+        onClick={() => setPickerMode('repair')}
         className="mt-3 flex h-[38px] w-full items-center justify-center gap-1.5 rounded-[10px] border border-[#038593] bg-white text-[12.5px] font-semibold text-[#038593] transition-colors hover:bg-[#E8F6F7]"
       >
         <Wrench className="h-3.5 w-3.5" aria-hidden="true" />
-        <span>From repair job</span>
+        <span>{customer.repairRef ? `Linked: ${customer.repairRef}` : 'From repair job'}</span>
       </button>
 
       {/* Cart Items */}
       <ul className="mt-4 flex-1 divide-y divide-[#EEF3F4] overflow-y-auto pr-0.5">
-        {cart.map(({ product, quantity }) => (
-          <li key={product.id} className="flex items-start gap-2.5 py-3">
-            <ProductThumb visual={product.visual} size="sm" />
-            <div className="min-w-0 flex-1">
-              <div className="flex items-start justify-between gap-2">
-                <p className="line-clamp-2 text-[12.5px] font-semibold leading-snug text-[#038593]">
-                  {product.name}
-                </p>
-                <button
-                  type="button"
-                  onClick={() => onRemoveItem(product.id)}
-                  aria-label={`Remove ${product.name}`}
-                  className="shrink-0 text-[#6B7280] hover:text-[#DC2626]"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              </div>
-              <p className="mt-0.5 text-[11px] text-[#6B7280]">
-                {formatSaleLkr(product.price)}
-              </p>
+        {cart.map((item) => {
+          const { product, quantity } = item;
+          const itemDisc = computeItemDiscount(item);
+          const lineNet = product.price * quantity - itemDisc;
+          const isEditingDisc = editingItemDiscId === product.id;
 
-              <div className="mt-2 flex items-center justify-between gap-2">
-                <div className="inline-flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => onUpdateQty(product.id, -1)}
-                    aria-label="Decrease quantity"
-                    className="flex h-6 w-6 items-center justify-center rounded-[6px] border border-[#DCE6E8] text-[#4B5563] hover:border-[#02A9B7] hover:text-[#038593]"
-                  >
-                    <Minus className="h-3 w-3" />
-                  </button>
-                  <span className="w-6 text-center text-[12.5px] font-bold text-[#1F2937]">
-                    {quantity}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => onUpdateQty(product.id, 1)}
-                    aria-label="Increase quantity"
-                    className="flex h-6 w-6 items-center justify-center rounded-[6px] border border-[#DCE6E8] text-[#4B5563] hover:border-[#02A9B7] hover:text-[#038593]"
-                  >
-                    <Plus className="h-3 w-3" />
-                  </button>
+          return (
+            <li key={product.id} className="py-3">
+              <div className="flex items-start gap-2.5">
+                <ProductThumb visual={product.visual} size="sm" />
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-start justify-between gap-2">
+                    <p className="line-clamp-2 text-[12.5px] font-semibold leading-snug text-[#038593]">
+                      {product.name}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => onRemoveItem(product.id)}
+                      aria-label={`Remove ${product.name}`}
+                      className="shrink-0 text-[#6B7280] hover:text-[#DC2626]"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                  <div className="mt-0.5 flex items-center justify-between gap-2 text-[11px] text-[#6B7280]">
+                    <span>{formatSaleLkr(product.price)}</span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setEditingItemDiscId(isEditingDisc ? null : product.id)
+                      }
+                      className="font-semibold text-[#038593] hover:underline"
+                    >
+                      {itemDisc > 0 ? `- ${formatSaleLkr(itemDisc)}` : '+ Item disc'}
+                    </button>
+                  </div>
+
+                  {isEditingDisc && (
+                    <div className="mt-2 flex items-center gap-1.5 rounded-[8px] bg-[#F8FBFC] p-1.5">
+                      {(['%', 'LKR'] as const).map((m) => (
+                        <button
+                          key={m}
+                          type="button"
+                          onClick={() =>
+                            onUpdateItemDiscount(product.id, m, item.discountValue ?? 0)
+                          }
+                          className={`rounded px-2 py-0.5 text-[10.5px] font-bold ${
+                            (item.discountMode ?? 'LKR') === m
+                              ? 'bg-[#038593] text-white'
+                              : 'bg-white text-[#4B5563]'
+                          }`}
+                        >
+                          {m}
+                        </button>
+                      ))}
+                      <input
+                        type="number"
+                        min={0}
+                        value={item.discountValue ?? 0}
+                        onChange={(e) =>
+                          onUpdateItemDiscount(
+                            product.id,
+                            item.discountMode ?? 'LKR',
+                            Math.max(0, Number(e.target.value || 0)),
+                          )
+                        }
+                        className="h-6 w-20 rounded border border-[#DCE6E8] bg-white px-2 text-[11px] font-semibold text-[#1F2937] focus:border-[#038593] focus:outline-none"
+                      />
+                    </div>
+                  )}
+
+                  <div className="mt-2 flex items-center justify-between gap-2">
+                    <div className="inline-flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => onUpdateQty(product.id, -1)}
+                        aria-label="Decrease quantity"
+                        className="flex h-6 w-6 items-center justify-center rounded-[6px] border border-[#DCE6E8] text-[#4B5563] hover:border-[#02A9B7] hover:text-[#038593]"
+                      >
+                        <Minus className="h-3 w-3" />
+                      </button>
+                      <span className="w-6 text-center text-[12.5px] font-bold text-[#1F2937]">
+                        {quantity}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => onUpdateQty(product.id, 1)}
+                        aria-label="Increase quantity"
+                        className="flex h-6 w-6 items-center justify-center rounded-[6px] border border-[#DCE6E8] text-[#4B5563] hover:border-[#02A9B7] hover:text-[#038593]"
+                      >
+                        <Plus className="h-3 w-3" />
+                      </button>
+                    </div>
+
+                    <span className="text-[12.5px] font-bold text-[#038593]">
+                      {lineNet.toLocaleString('en-US', {
+                        minimumFractionDigits: 2,
+                        maximumFractionDigits: 2,
+                      })}
+                    </span>
+                  </div>
                 </div>
-
-                <span className="text-[12.5px] font-bold text-[#038593]">
-                  {(product.price * quantity).toLocaleString('en-US', {
-                    minimumFractionDigits: 2,
-                    maximumFractionDigits: 2,
-                  })}
-                </span>
               </div>
-            </div>
-          </li>
-        ))}
+            </li>
+          );
+        })}
       </ul>
 
       {/* Totals */}
@@ -348,8 +484,14 @@ export const PosNewSale: React.FC<PosNewSaleProps> = ({
           <span>Subtotal</span>
           <span className="font-semibold text-[#1F2937]">{formatSaleLkr(subtotal)}</span>
         </div>
+        {itemDiscountsTotal > 0 && (
+          <div className="flex justify-between text-[#B45309]">
+            <span>Item discounts</span>
+            <span className="font-semibold">- {formatSaleLkr(itemDiscountsTotal)}</span>
+          </div>
+        )}
         <div className="flex justify-between text-[#4B5563]">
-          <span>Discount</span>
+          <span>Total discount</span>
           <span className="font-semibold text-[#1F2937]">
             {discountAmount > 0 ? `- ${formatSaleLkr(discountAmount)}` : 'LKR 0.00'}
           </span>
@@ -366,20 +508,17 @@ export const PosNewSale: React.FC<PosNewSaleProps> = ({
         </div>
       </div>
 
-      {/* Discount Controls */}
+      {/* Total Discount Controls */}
       <div className="mt-3 flex items-center justify-between gap-2">
-        <span className="text-[12px] text-[#4B5563]">Add discount</span>
+        <span className="text-[12px] text-[#4B5563]">Total discount</span>
         <div className="flex items-center gap-1.5">
           {(['%', 'LKR'] as const).map((m) => (
             <button
               key={m}
               type="button"
-              onClick={() => {
-                setDiscountMode(m);
-                setDiscountValue((prev) => (prev === 0 ? (m === '%' ? 5 : 500) : 0));
-              }}
+              onClick={() => onDiscountModeChange(m)}
               className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold transition-colors ${
-                discountMode === m && discountValue > 0
+                discountMode === m
                   ? 'border-[#0297A5] bg-[#E8F6F7] text-[#038593]'
                   : 'border-[#DCE6E8] bg-white text-[#4B5563] hover:border-[#02A9B7]'
               }`}
@@ -387,6 +526,14 @@ export const PosNewSale: React.FC<PosNewSaleProps> = ({
               {m}
             </button>
           ))}
+          <input
+            type="number"
+            min={0}
+            value={discountValue}
+            onChange={(e) => onDiscountValueChange(Math.max(0, Number(e.target.value || 0)))}
+            aria-label="Total discount amount"
+            className="h-7 w-20 rounded-[8px] border border-[#DCE6E8] bg-[#FCFDFE] px-2 text-right text-[12px] font-semibold text-[#038593] focus:border-[#038593] focus:outline-none"
+          />
         </div>
       </div>
 
@@ -396,7 +543,7 @@ export const PosNewSale: React.FC<PosNewSaleProps> = ({
           type="text"
           maxLength={200}
           value={note}
-          onChange={(e) => setNote(e.target.value)}
+          onChange={(e) => onNoteChange(e.target.value)}
           placeholder="Add note (optional)"
           className="h-[38px] w-full rounded-[10px] border border-[#DCE6E8] bg-[#FCFDFE] pl-3 pr-12 text-[12px] text-[#1F2937] placeholder:text-[#9CA3AF] focus:border-[#038593] focus:outline-none focus:ring-2 focus:ring-[#02A9B7]/20"
         />
@@ -463,7 +610,7 @@ export const PosNewSale: React.FC<PosNewSaleProps> = ({
         {/* Category Filter Pills + View Toggle */}
         <div className="mt-3.5 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 overflow-x-auto pb-1">
-            {POS_CATEGORIES.map((cat) => {
+            {dynamicCategories.map((cat) => {
               const active = category === cat;
               return (
                 <button
@@ -526,6 +673,50 @@ export const PosNewSale: React.FC<PosNewSaleProps> = ({
               </div>
             ))}
           </div>
+        ) : isError && products.length === 0 ? (
+          <div className="mt-4 flex flex-col items-center justify-center rounded-[18px] border border-[#FECACA] bg-[#FEF2F2] px-6 py-12 text-center">
+            <AlertCircle className="h-7 w-7 text-[#DC2626]" />
+            <p className="mt-2 text-[14px] font-bold text-[#991B1B]">
+              Could not load products
+            </p>
+            <p className="mt-1 text-[12.5px] text-[#B91C1C]">
+              Please check that the backend API is running and try again.
+            </p>
+            {onRetry && (
+              <button
+                type="button"
+                onClick={onRetry}
+                className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-[#038593] px-4 py-2 text-[12.5px] font-semibold text-white hover:bg-[#02717D]"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                <span>Retry</span>
+              </button>
+            )}
+          </div>
+        ) : filteredProducts.length === 0 ? (
+          <div className="mt-4 flex flex-col items-center justify-center rounded-[18px] border border-dashed border-[#CFE0E2] bg-white px-6 py-12 text-center">
+            <Package className="h-8 w-8 text-[#94A3B8]" />
+            <p className="mt-2 text-[14px] font-bold text-[#038593]">
+              No products found
+            </p>
+            <p className="mt-1 text-[12.5px] text-[#6B7280]">
+              {search.trim() || category !== 'All'
+                ? 'Try clearing your search or switching category.'
+                : 'No active inventory items are available for this branch.'}
+            </p>
+            {(search.trim() || category !== 'All') && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearch('');
+                  setCategory('All');
+                }}
+                className="mt-4 rounded-full border border-[#038593] bg-white px-4 py-1.5 text-[12.5px] font-semibold text-[#038593] hover:bg-[#E8F6F7]"
+              >
+                Reset filters
+              </button>
+            )}
+          </div>
         ) : viewMode === 'grid' ? (
           <div
             className={`mt-4 grid grid-cols-2 gap-3 sm:gap-4 ${
@@ -542,7 +733,7 @@ export const PosNewSale: React.FC<PosNewSaleProps> = ({
                   key={product.id}
                   type="button"
                   disabled={isOut}
-                  onClick={() => onAddProduct(product)}
+                  onClick={() => openProductModal(product)}
                   className={`group relative flex flex-col justify-between rounded-[18px] border p-2.5 text-left transition-all sm:p-3 ${
                     isOut
                       ? 'cursor-not-allowed border-[#E4ECEE] bg-white opacity-75'
@@ -614,7 +805,7 @@ export const PosNewSale: React.FC<PosNewSaleProps> = ({
                   key={product.id}
                   type="button"
                   disabled={isOut}
-                  onClick={() => onAddProduct(product)}
+                  onClick={() => openProductModal(product)}
                   className="flex w-full items-center justify-between gap-3 p-3.5 text-left hover:bg-[#F8FCFC] disabled:opacity-60"
                 >
                   <div className="flex min-w-0 items-center gap-3">
@@ -688,6 +879,284 @@ export const PosNewSale: React.FC<PosNewSaleProps> = ({
           <div className="max-h-[88vh] w-full overflow-y-auto rounded-t-[24px] bg-white p-3">
             <div className="mx-auto mb-2 h-1 w-10 rounded-full bg-[#DCE6E8]" />
             {cartPanel}
+          </div>
+        </div>
+      )}
+
+      {/* Product Quantity & Item Discount Modal */}
+      {modalProduct && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F2C30]/40 p-4 backdrop-blur-[2px]"
+          onClick={() => setModalProduct(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={modalProduct.name}
+            onClick={(e) => e.stopPropagation()}
+            className="relative w-full max-w-[460px] rounded-[24px] border border-[#DCE6E8] bg-white p-6 shadow-[0_24px_60px_rgba(3,53,61,0.22)]"
+          >
+            <button
+              type="button"
+              onClick={() => setModalProduct(null)}
+              aria-label="Close"
+              className="absolute right-4 top-4 flex h-8 w-8 items-center justify-center rounded-full text-[#6B7280] hover:bg-[#F3F8F8] hover:text-[#038593]"
+            >
+              <X className="h-4.5 w-4.5" />
+            </button>
+
+            <div className="flex items-start gap-4">
+              <div className="w-[100px] shrink-0">
+                <ProductThumb visual={modalProduct.visual} />
+              </div>
+              <div className="min-w-0 flex-1 pr-6">
+                <h3 className="text-[17px] font-bold leading-snug text-[#038593]">
+                  {modalProduct.name}
+                </h3>
+                <p className="mt-0.5 text-[11.5px] text-[#6B7280]">
+                  SKU {modalProduct.sku} · {modalProduct.category}
+                </p>
+                <p className="mt-2 text-[20px] font-bold text-[#038593]">
+                  {formatSaleLkr(modalProduct.price)}
+                </p>
+                <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                  <span className="rounded-full bg-[#E6F6F7] px-2.5 py-0.5 text-[11px] font-semibold text-[#038593]">
+                    ✓ In stock {modalProduct.stock}
+                  </span>
+                  {modalProduct.branch && (
+                    <span className="rounded-full bg-[#F1F5F6] px-2.5 py-0.5 text-[11px] font-medium text-[#4B5563]">
+                      {modalProduct.branch}
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Quantity selector */}
+            <div className="mt-5 flex items-center justify-between rounded-[14px] border border-[#E6ECEE] bg-[#FBFDFE] px-4 py-3">
+              <span className="text-[13px] font-semibold text-[#374151]">Quantity</span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setModalQty((q) => Math.max(1, q - 1))}
+                  className="flex h-8 w-8 items-center justify-center rounded-[8px] border border-[#DCE6E8] bg-white text-[#038593] hover:bg-[#E8F6F7]"
+                >
+                  <Minus className="h-3.5 w-3.5" />
+                </button>
+                <input
+                  type="number"
+                  min={1}
+                  max={modalProduct.stock}
+                  value={modalQty}
+                  onChange={(e) =>
+                    setModalQty(
+                      Math.min(modalProduct.stock, Math.max(1, Number(e.target.value || 1))),
+                    )
+                  }
+                  className="h-8 w-14 rounded-[8px] border border-[#DCE6E8] bg-white text-center text-[14px] font-bold text-[#038593] focus:border-[#038593] focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => setModalQty((q) => Math.min(modalProduct.stock, q + 1))}
+                  className="flex h-8 w-8 items-center justify-center rounded-[8px] border border-[#DCE6E8] bg-white text-[#038593] hover:bg-[#E8F6F7]"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+
+            {/* Item-specific discount */}
+            <div className="mt-3 flex items-center justify-between rounded-[14px] border border-[#E6ECEE] bg-[#FBFDFE] px-4 py-3">
+              <span className="text-[13px] font-semibold text-[#374151]">Item discount</span>
+              <div className="flex items-center gap-1.5">
+                {(['%', 'LKR'] as const).map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => setModalDiscMode(m)}
+                    className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
+                      modalDiscMode === m
+                        ? 'border-[#0297A5] bg-[#E8F6F7] text-[#038593]'
+                        : 'border-[#DCE6E8] bg-white text-[#4B5563]'
+                    }`}
+                  >
+                    {m}
+                  </button>
+                ))}
+                <input
+                  type="number"
+                  min={0}
+                  value={modalDiscValue}
+                  onChange={(e) => setModalDiscValue(Math.max(0, Number(e.target.value || 0)))}
+                  className="h-8 w-20 rounded-[8px] border border-[#DCE6E8] bg-white px-2 text-right text-[13px] font-semibold text-[#038593] focus:border-[#038593] focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                onAddProductWithOptions(modalProduct, modalQty, modalDiscMode, modalDiscValue);
+                setModalProduct(null);
+              }}
+              className="mt-5 flex h-[44px] w-full items-center justify-center gap-1.5 rounded-[12px] bg-[#038593] text-[13.5px] font-semibold text-white shadow-[0_6px_16px_rgba(3,133,147,0.2)] hover:bg-[#02717D]"
+            >
+              <Plus className="h-4 w-4" />
+              <span>
+                Add to sale ·{' '}
+                {formatSaleLkr(
+                  Math.max(
+                    0,
+                    modalProduct.price * modalQty -
+                      computeItemDiscount({
+                        product: modalProduct,
+                        quantity: modalQty,
+                        discountMode: modalDiscMode,
+                        discountValue: modalDiscValue,
+                      }),
+                  ),
+                )}
+              </span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Customer / Repair Job Picker Modal */}
+      {pickerMode && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F2C30]/40 p-4 backdrop-blur-[2px]"
+          onClick={() => setPickerMode(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-[460px] rounded-[22px] border border-[#DCE6E8] bg-white p-5 shadow-[0_24px_60px_rgba(3,53,61,0.22)]"
+          >
+            <div className="flex items-center justify-between border-b border-[#EEF3F4] pb-3">
+              <h3 className="text-[15px] font-bold text-[#038593]">
+                {pickerMode === 'customer' ? 'Select or add customer' : 'Link repair job'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setPickerMode(null)}
+                className="rounded-full p-1 text-[#6B7280] hover:bg-[#F3F8F8]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {pickerMode === 'customer' ? (
+              <div className="mt-4 space-y-4">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onCustomerChange({ id: null, name: 'Walk-in customer' });
+                    setPickerMode(null);
+                  }}
+                  className="flex w-full items-center justify-between rounded-[12px] border border-[#E6ECEE] px-3.5 py-2.5 text-left text-[13px] font-semibold text-[#374151] hover:bg-[#F5FAFA]"
+                >
+                  <span>Walk-in customer</span>
+                  {!customer.id && <Check className="h-4 w-4 text-[#038593]" />}
+                </button>
+
+                <div className="max-h-[200px] space-y-1.5 overflow-y-auto">
+                  {(custRes?.data.customers ?? []).map((c) => (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => {
+                        onCustomerChange({ id: c.id, name: c.name, phone: c.phone });
+                        setPickerMode(null);
+                      }}
+                      className="flex w-full items-center justify-between rounded-[12px] border border-[#E6ECEE] px-3.5 py-2 text-left hover:bg-[#F5FAFA]"
+                    >
+                      <div>
+                        <p className="text-[13px] font-semibold text-[#1F2937]">{c.name}</p>
+                        <p className="text-[11px] text-[#6B7280]">{c.phone || c.email || 'Customer'}</p>
+                      </div>
+                      {customer.id === c.id && <Check className="h-4 w-4 text-[#038593]" />}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="border-t border-[#EEF3F4] pt-3">
+                  <p className="text-[11.5px] font-bold text-[#4B5563]">Or quick-add new customer</p>
+                  <div className="mt-2 grid grid-cols-2 gap-2">
+                    <input
+                      type="text"
+                      placeholder="Full name"
+                      value={newCustName}
+                      onChange={(e) => setNewCustName(e.target.value)}
+                      className="h-9 rounded-[9px] border border-[#DCE6E8] px-3 text-[12px] focus:border-[#038593] focus:outline-none"
+                    />
+                    <input
+                      type="text"
+                      placeholder="Mobile (+94...)"
+                      value={newCustPhone}
+                      onChange={(e) => setNewCustPhone(e.target.value)}
+                      className="h-9 rounded-[9px] border border-[#DCE6E8] px-3 text-[12px] focus:border-[#038593] focus:outline-none"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    disabled={!newCustName.trim()}
+                    onClick={() => {
+                      onCustomerChange({
+                        id: null,
+                        name: newCustName.trim(),
+                        phone: newCustPhone.trim() || undefined,
+                      });
+                      setNewCustName('');
+                      setNewCustPhone('');
+                      setPickerMode(null);
+                    }}
+                    className="mt-2.5 h-9 w-full rounded-[9px] bg-[#038593] text-[12.5px] font-semibold text-white hover:bg-[#02717D] disabled:opacity-40"
+                  >
+                    Use customer
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="mt-4 max-h-[300px] space-y-2 overflow-y-auto">
+                {(custRes?.data.repairs ?? []).length === 0 ? (
+                  <p className="py-6 text-center text-[12.5px] text-[#6B7280]">
+                    No active repair jobs found in this branch.
+                  </p>
+                ) : (
+                  (custRes?.data.repairs ?? []).map((r) => (
+                    <button
+                      key={r.id}
+                      type="button"
+                      onClick={() => {
+                        onCustomerChange({
+                          id: r.customerId,
+                          name: r.customerName,
+                          phone: r.customerPhone,
+                          repairId: r.id,
+                          repairRef: r.reference,
+                        });
+                        setPickerMode(null);
+                      }}
+                      className="flex w-full items-center justify-between rounded-[12px] border border-[#E6ECEE] px-3.5 py-2.5 text-left hover:bg-[#F5FAFA]"
+                    >
+                      <div>
+                        <p className="text-[13px] font-bold text-[#038593]">
+                          {r.reference} · {r.device}
+                        </p>
+                        <p className="text-[11px] text-[#6B7280]">
+                          {r.customerName} {r.customerPhone ? `· ${r.customerPhone}` : ''}
+                        </p>
+                      </div>
+                      <span className="text-[12px] font-semibold text-[#1F2937]">
+                        {formatSaleLkr(r.estimatedCost)}
+                      </span>
+                    </button>
+                  ))
+                )}
+              </div>
+            )}
           </div>
         </div>
       )}

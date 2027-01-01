@@ -1,28 +1,21 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   ArrowRight,
-  BarChart2,
   Building2,
-  CheckCircle2,
   ChevronRight,
-  Clock,
-  CreditCard,
   FileEdit,
   FileText,
   HandCoins,
-  Lock,
-  Percent,
+  Loader2,
   Plus,
-  Printer,
-  ReceiptText,
   Search,
-  Store,
   Wrench,
   X,
 } from 'lucide-react';
+import { useGetSalesScreenQuery } from '@/services/api/adminScreensApiSlice';
 
 interface ManageInvoicesModalProps {
   open: boolean;
@@ -31,37 +24,12 @@ interface ManageInvoicesModalProps {
   onOpenBranchSwitcher: () => void;
 }
 
-const MOBILE_BROWSE_TILES = [
-  { label: 'Invoice list', icon: FileText, href: '/admin/invoices' },
-  {
-    label: 'Unpaid and overdue',
-    icon: Clock,
-    href: '/admin/invoices',
-    badge: { text: 'Unpaid 12', tone: 'amber' as const },
-  },
-  { label: 'Payment history', icon: CreditCard, href: '/admin/invoices' },
-  { label: 'Credit and debit notes', icon: ReceiptText, href: '/admin/invoices' },
-  {
-    label: 'Corrections awaiting approval',
-    icon: CheckCircle2,
-    href: '/admin/invoices',
-    badge: { text: '1', tone: 'amber' as const },
-  },
-  { label: "Today's sales", icon: Store, href: '/admin/invoices' },
-  { label: 'Revenue report', icon: BarChart2, href: '/admin/reports' },
-  {
-    label: 'Invoice numbering and VAT',
-    icon: Percent,
-    href: '/admin/settings',
-    badge: { text: 'Admin only', tone: 'muted' as const },
-  },
-  {
-    label: 'Invoice and print templates',
-    icon: Printer,
-    href: '/admin/settings',
-    badge: { text: 'Admin only', tone: 'muted' as const },
-  },
-];
+function formatLkr(amount: number): string {
+  return `LKR ${Number(amount || 0).toLocaleString('en-US', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
+}
 
 export const ManageInvoicesModal: React.FC<ManageInvoicesModalProps> = ({
   open,
@@ -70,15 +38,61 @@ export const ManageInvoicesModal: React.FC<ManageInvoicesModalProps> = ({
   onOpenBranchSwitcher,
 }) => {
   const [query, setQuery] = useState('');
+  const [searchFocused, setSearchFocused] = useState(false);
+
+  const { data: salesRes, isFetching } = useGetSalesScreenQuery(
+    { branch: selectedBranch },
+    { skip: !open },
+  );
+
+  const invoices = salesRes?.data.invoices ?? [];
+  const summary = salesRes?.data.summary;
+
+  const pendingInvoices = useMemo(
+    () => invoices.filter((inv) => inv.status === 'PENDING'),
+    [invoices],
+  );
+  const pendingTotal = useMemo(
+    () => pendingInvoices.reduce((sum, inv) => sum + Number(inv.amount || 0), 0),
+    [pendingInvoices],
+  );
+  const failedCount = useMemo(
+    () => invoices.filter((inv) => inv.status === 'FAILED').length,
+    [invoices],
+  );
+
+  const trimmedQuery = query.trim().toLowerCase();
+  const searchResults = useMemo(() => {
+    if (!trimmedQuery) return [];
+    const tokens = trimmedQuery.split(/\s+/).filter(Boolean);
+    return invoices.filter((inv) => {
+      const haystack = `${inv.reference} ${inv.customerName} ${inv.branch} ${inv.method} ${inv.status} ${inv.amount}`.toLowerCase();
+      return tokens.every((tok) => haystack.includes(tok));
+    });
+  }, [invoices, trimmedQuery]);
+
+  const showDropdown = searchFocused && trimmedQuery.length > 0;
+
+  useEffect(() => {
+    if (!open) return;
+    setQuery('');
+    setSearchFocused(false);
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        if (searchFocused) {
+          setSearchFocused(false);
+        } else {
+          onClose();
+        }
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose]);
+  }, [open, onClose, searchFocused]);
 
   if (!open) return null;
 
@@ -153,16 +167,110 @@ export const ManageInvoicesModal: React.FC<ManageInvoicesModalProps> = ({
 
         {/* Scrollable Body */}
         <div className="flex-1 overflow-y-auto px-5 pb-5 lg:px-6 lg:pt-4">
-          {/* Search Input */}
+          {/* Search Input + Live Dropdown */}
           <div className="relative">
-            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6B7280]" />
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-[#6B7280]" />
             <input
               type="text"
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Find by invoice number or customer"
-              className="h-[46px] w-full rounded-[13px] border-[1.5px] border-[#0297A5] bg-white pl-10 pr-4 text-[13.5px] text-[#1F2937] placeholder:text-[#6B7280] focus:outline-none focus:ring-2 focus:ring-[#93DCE1]/55 lg:h-[42px]"
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setSearchFocused(true);
+              }}
+              onFocus={() => setSearchFocused(true)}
+              onBlur={() => setTimeout(() => setSearchFocused(false), 160)}
+              placeholder="Find by invoice number, customer, method or branch"
+              aria-label="Find by invoice number, customer, method or branch"
+              aria-expanded={showDropdown}
+              aria-autocomplete="list"
+              className="h-[46px] w-full rounded-[13px] border-[1.5px] border-[#0297A5] bg-white pl-10 pr-10 text-[13.5px] text-[#1F2937] placeholder:text-[#6B7280] focus:outline-none focus:ring-2 focus:ring-[#93DCE1]/55 lg:h-[42px]"
             />
+            {query && (
+              <button
+                type="button"
+                onClick={() => {
+                  setQuery('');
+                  setSearchFocused(false);
+                }}
+                aria-label="Clear search"
+                className="absolute right-3 top-1/2 z-10 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full text-[#6B7280] hover:bg-[#F3F6F7] hover:text-[#1F2937]"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+
+            {showDropdown && (
+              <div
+                role="listbox"
+                aria-label="Matching invoices"
+                className="absolute inset-x-0 top-[calc(100%+6px)] z-30 max-h-[280px] overflow-y-auto rounded-[14px] border border-[#DCE6E8] bg-white p-1.5 shadow-[0_14px_34px_rgba(3,133,147,0.16)]"
+              >
+                {isFetching && invoices.length === 0 ? (
+                  <div className="flex items-center justify-center gap-2 py-6 text-[12.5px] text-[#6B7280]">
+                    <Loader2 className="h-4 w-4 animate-spin text-[#038593]" />
+                    <span>Searching invoices...</span>
+                  </div>
+                ) : searchResults.length === 0 ? (
+                  <div className="px-3 py-6 text-center">
+                    <p className="text-[13px] font-semibold text-[#374151]">
+                      No invoices matching &ldquo;{query}&rdquo;
+                    </p>
+                    <p className="mt-0.5 text-[11.5px] text-[#6B7280]">
+                      Try an invoice number, customer name, method, or switch branch.
+                    </p>
+                  </div>
+                ) : (
+                  <ul className="divide-y divide-[#F0F4F5]">
+                    {searchResults.slice(0, 12).map((inv) => {
+                      const isPaid = inv.status === 'COMPLETED';
+                      const isFailed = inv.status === 'FAILED';
+                      const badgeCls = isPaid
+                        ? 'bg-[#E6F6F7] text-[#038593]'
+                        : isFailed
+                          ? 'bg-[#FDECEC] text-[#DC2626]'
+                          : 'bg-[#FDF1E0] text-[#B45309]';
+                      return (
+                        <li key={inv.id}>
+                          <Link
+                            href="/admin/invoices"
+                            onClick={onClose}
+                            className="flex items-center justify-between gap-3 rounded-[10px] px-3 py-2.5 transition-colors hover:bg-[#F3FAFA]"
+                          >
+                            <div className="flex min-w-0 items-center gap-2.5">
+                              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[9px] bg-[#E6F6F7] text-[#038593]">
+                                <FileText className="h-4 w-4" />
+                              </span>
+                              <div className="min-w-0">
+                                <p className="truncate text-[13px] font-bold text-[#038593]">
+                                  {inv.reference}
+                                </p>
+                                <p className="truncate text-[11px] text-[#6B7280]">
+                                  {inv.customerName} · {inv.branch} · {inv.method.replace(/_/g, ' ')}
+                                </p>
+                              </div>
+                            </div>
+
+                            <div className="flex shrink-0 items-center gap-2 text-right">
+                              <div>
+                                <p className="text-[12px] font-bold text-[#1F2937]">
+                                  {formatLkr(inv.amount)}
+                                </p>
+                                <span
+                                  className={`mt-0.5 inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold ${badgeCls}`}
+                                >
+                                  {isPaid ? 'Paid' : isFailed ? 'Failed' : 'Pending'}
+                                </span>
+                              </div>
+                              <ChevronRight className="h-4 w-4 text-[#9CA3AF]" />
+                            </div>
+                          </Link>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Money to Collect Strip */}
@@ -171,35 +279,37 @@ export const ManageInvoicesModal: React.FC<ManageInvoicesModalProps> = ({
           </p>
           <div className="mt-2.5 flex gap-2.5 overflow-x-auto pb-1 lg:grid lg:grid-cols-4">
             <div className="min-w-[164px] rounded-[14px] border border-[#E4ECEE] bg-white p-3.5 lg:min-w-0">
-              <p className="text-[11px] font-medium text-[#6B7280]">Unpaid</p>
+              <p className="text-[11px] font-medium text-[#6B7280]">Pending</p>
               <p className="mt-1 text-[16px] font-bold text-[#038593] lg:text-[15px]">
-                LKR 186,500.00
+                {formatLkr(pendingTotal)}
               </p>
               <span className="mt-1.5 inline-flex rounded-full bg-[#FDF1E0] px-2 py-0.5 text-[10px] font-semibold text-[#B45309]">
-                12 invoices
+                {pendingInvoices.length} {pendingInvoices.length === 1 ? 'invoice' : 'invoices'}
               </span>
             </div>
             <div className="min-w-[156px] rounded-[14px] border border-[#E4ECEE] bg-white p-3.5 lg:min-w-0">
-              <p className="text-[11px] font-medium text-[#6B7280]">Overdue</p>
+              <p className="text-[11px] font-medium text-[#6B7280]">Collected</p>
               <p className="mt-1 text-[16px] font-bold text-[#038593] lg:text-[15px]">
-                LKR 64,000.00
+                {formatLkr(summary?.totalRevenue ?? 0)}
               </p>
-              <span className="mt-1.5 inline-flex rounded-full bg-[#FDECEC] px-2 py-0.5 text-[10px] font-semibold text-[#DC2626]">
-                • 3 invoices
+              <span className="mt-1.5 inline-flex rounded-full bg-[#E6F6F7] px-2 py-0.5 text-[10px] font-semibold text-[#038593]">
+                Live DB total
               </span>
             </div>
             <div className="min-w-[116px] rounded-[14px] border border-[#E4ECEE] bg-white p-3.5 lg:min-w-0">
-              <p className="text-[11px] font-medium text-[#6B7280]">Part-paid</p>
-              <p className="mt-1 text-[18px] font-bold text-[#038593]">4</p>
-              <span className="mt-1 inline-flex rounded-full bg-[#FDF1E0] px-2 py-0.5 text-[10px] font-semibold text-[#B45309]">
-                4 invoices
+              <p className="text-[11px] font-medium text-[#6B7280]">Total invoices</p>
+              <p className="mt-1 text-[18px] font-bold text-[#038593]">
+                {summary?.totalInvoices ?? invoices.length}
+              </p>
+              <span className="mt-1 inline-flex rounded-full bg-[#E6F6F7] px-2 py-0.5 text-[10px] font-semibold text-[#038593]">
+                All records
               </span>
             </div>
             <div className="min-w-[132px] rounded-[14px] border border-[#E4ECEE] bg-white p-3.5 lg:min-w-0">
-              <p className="text-[11px] font-medium text-[#6B7280]">Awaiting approval</p>
-              <p className="mt-1 text-[18px] font-bold text-[#038593]">1</p>
-              <span className="mt-1 inline-flex rounded-full bg-[#FDF1E0] px-2 py-0.5 text-[10px] font-semibold text-[#B45309]">
-                Needs sign-off
+              <p className="text-[11px] font-medium text-[#6B7280]">Failed / Declined</p>
+              <p className="mt-1 text-[18px] font-bold text-[#038593]">{failedCount}</p>
+              <span className="mt-1 inline-flex rounded-full bg-[#FDECEC] px-2 py-0.5 text-[10px] font-semibold text-[#DC2626]">
+                Needs review
               </span>
             </div>
           </div>
@@ -338,75 +448,6 @@ export const ManageInvoicesModal: React.FC<ManageInvoicesModalProps> = ({
                 <ChevronRight className="h-4 w-4 text-[#9CA3AF]" />
               </div>
             </Link>
-          </div>
-
-          {/* Browse and Manage */}
-          <p className="mt-5 text-[11px] font-bold uppercase tracking-[0.06em] text-[#6B7280]">
-            Browse and manage
-          </p>
-
-          {/* Mobile 2-column cards */}
-          <div className="mt-2.5 grid grid-cols-2 gap-2.5 lg:hidden">
-            {MOBILE_BROWSE_TILES.map((tile) => {
-              const Icon = tile.icon;
-              return (
-                <Link
-                  key={tile.label}
-                  href={tile.href}
-                  onClick={onClose}
-                  className="flex flex-col justify-between gap-2 rounded-[14px] border border-[#E4ECEE] bg-white p-3.5 hover:border-[#02A9B7]"
-                >
-                  <div className="flex items-start justify-between gap-1">
-                    <Icon className="h-4 w-4 text-[#038593]" strokeWidth={2} />
-                    {tile.badge && (
-                      <span
-                        className={`inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[9.5px] font-semibold ${
-                          tile.badge.tone === 'amber'
-                            ? 'bg-[#FDF1E0] text-[#B45309]'
-                            : 'bg-[#EEF2F3] text-[#4B5563]'
-                        }`}
-                      >
-                        {tile.badge.text === 'Admin only' && (
-                          <Lock className="h-2.5 w-2.5" />
-                        )}
-                        {tile.badge.text}
-                      </span>
-                    )}
-                  </div>
-                  <span className="text-[12.5px] font-semibold leading-snug text-[#038593]">
-                    {tile.label}
-                  </span>
-                </Link>
-              );
-            })}
-          </div>
-
-          {/* Desktop 2-column rows */}
-          <div className="mt-2 hidden grid-cols-2 gap-x-6 lg:grid">
-            {MOBILE_BROWSE_TILES.slice(0, 4).map((item) => {
-              const Icon = item.icon;
-              return (
-                <Link
-                  key={item.label}
-                  href={item.href}
-                  onClick={onClose}
-                  className="flex items-center justify-between gap-2 border-b border-[#EEF3F4] py-2.5 text-[13px] font-semibold text-[#038593] hover:text-[#026A75]"
-                >
-                  <span className="flex items-center gap-2.5">
-                    <Icon className="h-4 w-4 text-[#038593]" strokeWidth={1.9} />
-                    <span>{item.label}</span>
-                  </span>
-                  <span className="flex items-center gap-1.5">
-                    {item.badge && (
-                      <span className="rounded-full bg-[#FDF1E0] px-2 py-0.5 text-[10px] font-semibold text-[#B45309]">
-                        {item.badge.text}
-                      </span>
-                    )}
-                    <ChevronRight className="h-3.5 w-3.5 text-[#9CA3AF]" />
-                  </span>
-                </Link>
-              );
-            })}
           </div>
         </div>
 

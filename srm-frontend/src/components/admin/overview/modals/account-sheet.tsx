@@ -2,6 +2,8 @@
 
 import React from 'react';
 import Link from 'next/link';
+import { useSelector } from 'react-redux';
+import type { RootState } from '@/store/store';
 import {
   Bell,
   Building2,
@@ -30,10 +32,34 @@ export const AccountSheet: React.FC<AccountSheetProps> = ({
   onOpenBranchSwitcher,
   onSignOut,
 }) => {
+  const authUser = useSelector((state: RootState) => state.auth.user);
   if (!open) return null;
 
+  const displayName = authUser?.fullName || authUser?.name || 'Admin';
+  const initials =
+    displayName
+      .trim()
+      .split(/\s+/)
+      .slice(0, 2)
+      .map((p: string) => p[0]?.toUpperCase() || '')
+      .join('') || 'AD';
+  const roleLabel =
+    authUser?.role === 'FRONT_DESK'
+      ? 'Front desk'
+      : authUser?.role === 'TECHNICIAN'
+        ? 'Technician'
+        : authUser?.role === 'MANAGER'
+          ? 'Manager'
+          : 'Admin';
+  const rawEmail = authUser?.email || '';
+  const maskedEmail = (() => {
+    const [local, domain] = rawEmail.split('@');
+    if (!local || !domain) return rawEmail || '—';
+    return `${local[0]}***@${domain}`;
+  })();
+
   const branchLabel =
-    selectedBranch === 'All branches' ? 'Colombo' : selectedBranch;
+    selectedBranch === 'All branches' ? 'All branches' : selectedBranch;
 
   return (
     <>
@@ -56,18 +82,18 @@ export const AccountSheet: React.FC<AccountSheetProps> = ({
         <div className="px-5 pb-4 pt-4">
           <div className="flex items-center gap-3.5">
             <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#E6F6F7] text-[16px] font-bold text-[#038593]">
-              AD
+              {initials}
             </span>
             <div className="min-w-0">
               <p className="truncate text-[16px] font-bold text-[#038593]">
-                Amal Dias
+                {displayName}
               </p>
               <span className="mt-0.5 inline-flex items-center gap-1 rounded-full bg-[#E6F6F7] px-2 py-0.5 text-[10.5px] font-semibold text-[#038593]">
                 <Shield className="h-3 w-3" />
-                Admin
+                {roleLabel}
               </span>
               <p className="mt-0.5 truncate text-[12px] text-[#6B7280]">
-                a***@smartgen.lk
+                {maskedEmail}
               </p>
             </div>
           </div>

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   AlertTriangle,
@@ -14,7 +14,10 @@ import {
   UserPlus,
   X,
 } from 'lucide-react';
-import { INITIAL_NOTIFICATIONS, type NotificationItem } from './modal-data';
+import type { NotificationItem } from './modal-data';
+import { useGetNotificationsQuery } from '@/services/api/adminScreensApiSlice';
+
+const READ_NOTIF_KEY = 'smartgen_read_notifications_v1';
 
 interface NotificationsPopoverProps {
   open: boolean;
@@ -61,9 +64,37 @@ export const NotificationsPopover: React.FC<NotificationsPopoverProps> = ({
   onShowAllBranches,
   onUnreadCountChange,
 }) => {
-  const [items, setItems] = useState<NotificationItem[]>(INITIAL_NOTIFICATIONS);
+  const { data: notifRes } = useGetNotificationsQuery({ branch: selectedBranch });
+  const [readIds, setReadIds] = useState<string[]>([]);
   const [tab, setTab] = useState<'all' | 'unread'>('all');
   const [showBanner, setShowBanner] = useState(true);
+
+  const todayKey = () => new Date().toISOString().slice(0, 10);
+
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(READ_NOTIF_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      if (parsed && parsed.date === todayKey() && Array.isArray(parsed.ids)) {
+        setReadIds(parsed.ids);
+      } else {
+        // New day: active alerts resurface as unread
+        window.localStorage.removeItem(READ_NOTIF_KEY);
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const items: NotificationItem[] = useMemo(
+    () =>
+      (notifRes?.data.items ?? []).map((n) => ({
+        ...n,
+        unread: n.unread && !readIds.includes(n.id),
+      })),
+    [notifRes, readIds],
+  );
 
   const visibleItems = useMemo(() => {
     let list = items;
@@ -78,17 +109,33 @@ export const NotificationsPopover: React.FC<NotificationsPopoverProps> = ({
 
   const unreadTotal = useMemo(() => items.filter((i) => i.unread).length, [items]);
 
-  const updateItems = (next: NotificationItem[]) => {
-    setItems(next);
-    onUnreadCountChange(next.filter((i) => i.unread).length);
+  useEffect(() => {
+    onUnreadCountChange(unreadTotal);
+  }, [unreadTotal, onUnreadCountChange]);
+
+  const persistReadIds = (next: string[]) => {
+    setReadIds(next);
+    try {
+      window.localStorage.setItem(
+        READ_NOTIF_KEY,
+        JSON.stringify({ date: todayKey(), ids: next }),
+      );
+    } catch {
+      // ignore
+    }
   };
 
   const handleMarkAllRead = () => {
-    updateItems(items.map((i) => ({ ...i, unread: false })));
+    persistReadIds(Array.from(new Set([...readIds, ...items.map((i) => i.id)])));
+    // Keep alerts visible under "All" instead of showing an empty Unread list
+    setTab('all');
   };
 
   const handleToggleRead = (id: string) => {
-    updateItems(items.map((i) => (i.id === id ? { ...i, unread: !i.unread } : i)));
+    const next = readIds.includes(id)
+      ? readIds.filter((r) => r !== id)
+      : [...readIds, id];
+    persistReadIds(next);
   };
 
   if (!open) return null;

@@ -34,6 +34,10 @@ import {
 import { OverviewSidebar } from '@/components/admin/overview/overview-sidebar';
 import { OverviewHeader } from '@/components/admin/overview/overview-header';
 import type { DateRangeKey } from '@/components/admin/overview/overview-data';
+import type { CustomDateRange } from '@/components/admin/overview/modals/date-range-popover';
+import { DateRangeSelector } from '@/components/admin/overview/modals/date-range-selector';
+import { useSelectedBranch } from '@/hooks/useSelectedBranch';
+import { useSelectedDepartment } from '@/hooks/useSelectedDepartment';
 import {
   RECENT_EXPORTS,
   REPORT_CARDS,
@@ -97,13 +101,18 @@ function ReportIcon({ card }: { card: ReportCardItem }) {
 export const ReportsDashboard: React.FC = () => {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [selectedBranch, setSelectedBranch] = useState('All branches');
-  const [selectedDepartment, setSelectedDepartment] = useState('All departments');
+  const [selectedBranch, setSelectedBranch] = useSelectedBranch();
+  const [selectedDepartment, setSelectedDepartment] = useSelectedDepartment();
   const [dateRange, setDateRange] = useState<DateRangeKey>('30d');
+  const [customDateRange, setCustomDateRange] = useState<CustomDateRange | null>(null);
   const [headerSearch, setHeaderSearch] = useState('');
   const { data: reportsRes } = useGetReportsScreenQuery({
     branch: selectedBranch,
     range: dateRange,
+    department: selectedDepartment,
+    ...(dateRange === 'custom' && customDateRange
+      ? { startDate: customDateRange.startDate, endDate: customDateRange.endDate }
+      : {}),
   });
   const reportsData = reportsRes?.data;
   const techOptions = (reportsData?.technicians ?? []).map((t) => t.name);
@@ -187,14 +196,74 @@ export const ReportsDashboard: React.FC = () => {
     );
   };
 
+  const isAllDepts = selectedDepartment === 'All departments';
+  const showMoneySection =
+    isAllDepts ||
+    selectedDepartment === 'Sales' ||
+    selectedDepartment === 'Repair' ||
+    selectedDepartment === 'Finance';
+  const showTeamSection =
+    isAllDepts || selectedDepartment === 'Repair' || selectedDepartment === 'Users & Approvals';
+  const showStockSection = isAllDepts || selectedDepartment === 'Inventory';
+
+  const visibleReportKpis = useMemo(() => {
+    if (isAllDepts) return reportKpis;
+    if (selectedDepartment === 'Sales' || selectedDepartment === 'Finance') {
+      return reportKpis.filter((k) => k.id === 'revenue');
+    }
+    if (selectedDepartment === 'Repair') {
+      return reportKpis.filter((k) => k.id !== 'revenue');
+    }
+    return [];
+  }, [reportKpis, isAllDepts, selectedDepartment]);
+
+  const liveReportCards: ReportCardItem[] = useMemo(() => {
+    const rev = reportsData?.kpis.revenue ?? 0;
+    const totalJobs = reportsData?.kpis.totalJobs ?? reportsData?.kpis.jobsCompleted ?? 0;
+    const avgTurn = reportsData?.kpis.avgTurnaroundDays ?? 2.1;
+    const techCount = reportsData?.kpis.technicianCount ?? techOptions.length;
+    const rework = reportsData?.kpis.reworkRate ?? 2.5;
+    const topBranch = reportsData?.branchTop3?.[0];
+    const stockVal = reportsData?.stock.valuation ?? 0;
+    const lowStock = reportsData?.stock.lowStock ?? 0;
+    const outStock = reportsData?.stock.outOfStock ?? 0;
+
+    return REPORT_CARDS.map((c) => {
+      if (c.id === 'revenue-sales') {
+        return { ...c, metric: formatRepLkr(rev), metricDelta: selectedDepartment };
+      }
+      if (c.id === 'jobs-turnaround') {
+        return { ...c, metric: `${totalJobs} jobs · avg ${avgTurn} days` };
+      }
+      if (c.id === 'branch-comparison') {
+        return {
+          ...c,
+          metric: topBranch
+            ? `${topBranch.name} leads with ${formatRepLkr(topBranch.revenue)}`
+            : 'No branch revenue in range',
+        };
+      }
+      if (c.id === 'staff-performance') {
+        return { ...c, metric: `${techCount} technicians · rework ${rework}%` };
+      }
+      if (c.id === 'stock-valuation') {
+        return { ...c, metric: formatRepLkr(stockVal) };
+      }
+      if (c.id === 'low-stock-movements') {
+        return { ...c, metric: `${lowStock} low · ${outStock} out` };
+      }
+      return c;
+    });
+  }, [reportsData, techOptions.length, selectedDepartment]);
+
   const pinnedCards = useMemo(
-    () => REPORT_CARDS.filter((c) => pinnedIds.includes(c.id)),
-    [pinnedIds],
+    () => liveReportCards.filter((c) => pinnedIds.includes(c.id)),
+    [liveReportCards, pinnedIds],
   );
 
-  const moneyCards = REPORT_CARDS.filter((c) => c.group === 'money');
-  const teamCards = REPORT_CARDS.filter((c) => c.group === 'team');
-  const stockCards = REPORT_CARDS.filter((c) => c.group === 'stock');
+  const moneyCards = liveReportCards.filter((c) => c.group === 'money');
+  const teamCards = liveReportCards.filter((c) => c.group === 'team');
+  const stockCards = liveReportCards.filter((c) => c.group === 'stock');
 
   const renderReportCard = (card: ReportCardItem) => {
     const isPinned = pinnedIds.includes(card.id);
@@ -319,29 +388,13 @@ export const ReportsDashboard: React.FC = () => {
           <div className="mx-auto flex w-full max-w-[1440px] flex-col gap-6">
             {/* Date Range + Export Toolbar */}
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-end">
-              <div className="grid grid-cols-4 gap-1 rounded-[10px] border border-[#E6ECEE] bg-white p-1 sm:inline-flex">
-                {(
-                  [
-                    { key: '7d', label: '7 days' },
-                    { key: '30d', label: '30 days' },
-                    { key: '90d', label: '90 days' },
-                    { key: 'custom', label: 'Custom' },
-                  ] as const
-                ).map((opt) => (
-                  <button
-                    key={opt.key}
-                    type="button"
-                    onClick={() => setDateRange(opt.key)}
-                    className={`rounded-[7px] px-3 py-1.5 text-[12px] font-semibold transition-colors ${
-                      dateRange === opt.key
-                        ? 'bg-[#E6F6F7] text-[#038593]'
-                        : 'text-[#4B5563] hover:text-[#038593]'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
+              <DateRangeSelector
+                variant="soft"
+                dateRange={dateRange}
+                onDateRangeChange={setDateRange}
+                customDateRange={customDateRange}
+                onCustomDateRangeChange={setCustomDateRange}
+              />
 
               <button
                 type="button"
@@ -353,9 +406,18 @@ export const ReportsDashboard: React.FC = () => {
               </button>
             </div>
 
-            {/* 4 KPI Summary Cards */}
-            <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
-              {reportKpis.map((kpi) => (
+            {/* KPI Summary Cards (scoped by selectedDepartment) */}
+            {visibleReportKpis.length > 0 && (
+            <div
+              className={`grid grid-cols-2 gap-3 sm:gap-4 ${
+                visibleReportKpis.length >= 4
+                  ? 'lg:grid-cols-4'
+                  : visibleReportKpis.length === 3
+                    ? 'lg:grid-cols-3'
+                    : 'lg:grid-cols-2'
+              }`}
+            >
+              {visibleReportKpis.map((kpi) => (
                 <div
                   key={kpi.id}
                   className="rounded-[18px] border border-[#E4ECEE] bg-white p-4 shadow-[0_2px_10px_rgba(3,133,147,0.03)] sm:p-5"
@@ -384,8 +446,10 @@ export const ReportsDashboard: React.FC = () => {
                 </div>
               ))}
             </div>
+            )}
 
             {/* Row 2: Revenue and jobs + Branch comparison */}
+            {showMoneySection && (
             <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
               <section className="rounded-[20px] border border-[#E4ECEE] bg-white p-5 shadow-[0_2px_10px_rgba(3,133,147,0.03)] lg:col-span-8 sm:p-6">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -393,7 +457,12 @@ export const ReportsDashboard: React.FC = () => {
                     <h2 className="text-[14.5px] font-bold text-[#1F2937]">
                       Revenue and jobs
                     </h2>
-                    <p className="text-[11.5px] text-[#6B7280]">Last 30 days, by week</p>
+                    <p className="text-[11.5px] text-[#6B7280]">
+                      {dateRange === 'custom' && customDateRange
+                        ? `${customDateRange.startDate} to ${customDateRange.endDate}`
+                        : `Last ${dateRange === '90d' ? '90 days' : dateRange === '7d' ? '7 days' : '30 days'}`}{' '}
+                      · {selectedDepartment}
+                    </p>
                   </div>
                   <div className="flex items-center gap-4 text-[11.5px] text-[#4B5563]">
                     <span className="inline-flex items-center gap-1.5">
@@ -500,8 +569,10 @@ export const ReportsDashboard: React.FC = () => {
                 </button>
               </section>
             </div>
+            )}
 
             {/* Category Group: Money and Repairs */}
+            {showMoneySection && (
             <section>
               <h2 className="mb-3 text-[11px] font-bold uppercase tracking-[0.06em] text-[#6B7280]">
                 Money and repairs
@@ -510,8 +581,10 @@ export const ReportsDashboard: React.FC = () => {
                 {moneyCards.map(renderReportCard)}
               </div>
             </section>
+            )}
 
             {/* Category Group: Team */}
+            {showTeamSection && (
             <section>
               <h2 className="mb-3 text-[11px] font-bold uppercase tracking-[0.06em] text-[#6B7280]">
                 Team
@@ -520,8 +593,10 @@ export const ReportsDashboard: React.FC = () => {
                 {teamCards.map(renderReportCard)}
               </div>
             </section>
+            )}
 
             {/* Category Group: Stock and Warranty */}
+            {showStockSection && (
             <section>
               <h2 className="mb-3 text-[11px] font-bold uppercase tracking-[0.06em] text-[#6B7280]">
                 Stock and warranty
@@ -530,6 +605,7 @@ export const ReportsDashboard: React.FC = () => {
                 {stockCards.map(renderReportCard)}
               </div>
             </section>
+            )}
 
             {/* Bottom Row: Pinned Reports + Recent Exports */}
             <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">

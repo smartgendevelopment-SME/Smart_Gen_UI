@@ -1,13 +1,12 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   AlertCircle,
-  ArrowDown,
   ArrowRight,
-  ArrowUp,
   Battery,
+  Building2,
   Check,
   ChevronRight,
   Coins,
@@ -15,8 +14,8 @@ import {
   FileText,
   Headphones,
   Hourglass,
+  Landmark,
   PauseCircle,
-  Percent,
   Plug,
   Plus,
   Shield,
@@ -38,15 +37,10 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import {
-  PAYMENT_METHODS_DATA,
-  RECENT_INVOICES,
-  SALES_BY_BRANCH,
-  SALES_TREND_DATA,
-  TOP_SELLING_ITEMS,
-  formatSaleLkr,
-  type SalesInvoiceRow,
-} from './sales-data';
+import type { DateRangeKey } from '@/components/admin/overview/overview-data';
+import type { CustomDateRange } from '@/components/admin/overview/modals/date-range-popover';
+import { DateRangeSelector } from '@/components/admin/overview/modals/date-range-selector';
+import { formatSaleLkr, type SalesInvoiceRow } from './sales-data';
 
 function MiniSparkline({ data, color }: { data: number[]; color: string }) {
   const chartData = data.map((v, i) => ({ i, v }));
@@ -105,55 +99,188 @@ function StatusBadge({ status }: { status: SalesInvoiceRow['status'] }) {
   }
 }
 
-interface SalesDashboardViewProps {
-  summary?: { totalRevenue: number; totalInvoices: number; pendingPayments: number };
-  liveInvoices?: Array<{
+export interface LiveSalesPayload {
+  summary: {
+    totalRevenue: number;
+    salesToday?: number;
+    totalInvoices: number;
+    pendingPayments: number;
+    unpaidAmount?: number;
+    unpaidCount?: number;
+    overdueInvoices?: number;
+  };
+  trend?: Array<{
+    day: string;
+    invoices: number;
+    sales: number;
+    repairInvoices: number;
+    repairSales: number;
+    counterInvoices: number;
+    counterSales: number;
+  }>;
+  paymentMethods?: Array<{
+    name: string;
+    pct: number;
+    amount: number;
+    color: string;
+  }>;
+  bankBreakdown?: Array<{
+    bank: string;
+    cardAmount: number;
+    transferAmount: number;
+    total: number;
+    count: number;
+  }>;
+  topSellingItems?: Array<{
+    name: string;
+    units: number;
+    amount: number;
+    icon: 'screen' | 'battery' | 'charger' | 'case' | 'audio';
+  }>;
+  salesByBranch?: Array<{
+    name: string;
+    amount: number;
+    max: number;
+  }>;
+  invoices: Array<{
     id: string;
     reference: string;
     customerName: string;
+    phoneSuffix?: string;
     branch: string;
+    cashier?: string;
     method: string;
+    bankName?: string | null;
+    isRepair?: boolean;
     status: string;
     amount: number;
     date: string;
   }>;
+}
+
+interface SalesDashboardViewProps {
+  salesData?: LiveSalesPayload;
+  selectedBranch: string;
+  selectedDepartment: string;
+  dateRange: DateRangeKey;
+  onDateRangeChange: (range: DateRangeKey) => void;
+  customDateRange: CustomDateRange | null;
+  onCustomDateRangeChange: (range: CustomDateRange) => void;
+  searchQuery?: string;
+  heldCount: number;
   onNewSale: () => void;
   onOpenHeld: () => void;
 }
 
 export const SalesDashboardView: React.FC<SalesDashboardViewProps> = ({
-  summary,
-  liveInvoices,
+  salesData,
+  selectedBranch,
+  selectedDepartment,
+  dateRange,
+  onDateRangeChange,
+  customDateRange,
+  onCustomDateRangeChange,
+  searchQuery = '',
+  heldCount,
   onNewSale,
   onOpenHeld,
 }) => {
-  const [range, setRange] = useState<'7d' | '30d' | '90d' | 'custom'>('7d');
   const [seriesFilter, setSeriesFilter] = useState<'all' | 'repair' | 'counter'>('all');
   const [invoiceFilter, setInvoiceFilter] = useState<'All' | SalesInvoiceRow['status']>('All');
   const [showTable, setShowTable] = useState(false);
 
-  const mappedInvoices: SalesInvoiceRow[] = liveInvoices
-    ? liveInvoices.map((inv) => ({
-        id: inv.reference || inv.id,
-        customer: inv.customerName || 'Walk-in Customer',
-        total: Number(inv.amount ?? 0),
-        status: inv.status === 'COMPLETED' ? 'Paid' : inv.status === 'PENDING' ? 'Unpaid' : 'Part-paid',
-        method: inv.method.replace(/_/g, ' '),
-        cashier: inv.branch || 'Colombo',
-        time: new Date(inv.date).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' }),
-      }))
-    : RECENT_INVOICES;
+  const summary = salesData?.summary;
+  const totalRevenue = summary?.totalRevenue ?? 0;
+  const salesToday = summary?.salesToday ?? 0;
+  const unpaidAmount = summary?.unpaidAmount ?? 0;
+  const unpaidCount = summary?.unpaidCount ?? summary?.pendingPayments ?? 0;
+  const overdueInvoices = summary?.overdueInvoices ?? 0;
 
-  const visibleInvoices =
-    invoiceFilter === 'All'
-      ? mappedInvoices
-      : mappedInvoices.filter((inv) => inv.status === invoiceFilter);
+  const trendSeries = useMemo(() => {
+    const raw = salesData?.trend ?? [];
+    return raw.map((pt) => {
+      if (seriesFilter === 'repair') {
+        return { day: pt.day, invoices: pt.repairInvoices, sales: pt.repairSales };
+      }
+      if (seriesFilter === 'counter') {
+        return { day: pt.day, invoices: pt.counterInvoices, sales: pt.counterSales };
+      }
+      return { day: pt.day, invoices: pt.invoices, sales: pt.sales };
+    });
+  }, [salesData?.trend, seriesFilter]);
+
+  const seriesTotal = useMemo(
+    () => trendSeries.reduce((sum, pt) => sum + pt.sales, 0),
+    [trendSeries],
+  );
+
+  const paymentMethods = salesData?.paymentMethods ?? [
+    { name: 'Cash', pct: 0, amount: 0, color: '#02A9B7' },
+    { name: 'Card', pct: 0, amount: 0, color: '#EA9127' },
+    { name: 'Transfer', pct: 0, amount: 0, color: '#038593' },
+  ];
+
+  const bankBreakdown = salesData?.bankBreakdown ?? [];
+  const topSellingItems = salesData?.topSellingItems ?? [];
+  const salesByBranch = useMemo(() => {
+    const all = salesData?.salesByBranch ?? [];
+    if (selectedBranch !== 'All branches') {
+      return all.filter((b) => b.name === selectedBranch);
+    }
+    return all;
+  }, [salesData?.salesByBranch, selectedBranch]);
+
+  const mappedInvoices: Array<SalesInvoiceRow & { bankName?: string | null }> = useMemo(() => {
+    return (salesData?.invoices ?? []).map((inv) => ({
+      id: inv.reference || inv.id,
+      customer: inv.customerName || 'Walk-in Customer',
+      phoneSuffix: inv.phoneSuffix,
+      total: Number(inv.amount ?? 0),
+      status:
+        inv.status === 'COMPLETED'
+          ? 'Paid'
+          : inv.status === 'FAILED'
+            ? 'Voided'
+            : inv.status === 'PENDING' && Date.now() - new Date(inv.date).getTime() > 24 * 60 * 60 * 1000
+              ? 'Overdue'
+              : 'Unpaid',
+      method: inv.method.replace(/_/g, ' '),
+      bankName: inv.bankName,
+      cashier: inv.cashier || inv.branch || 'Colombo',
+      time: new Date(inv.date).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' }),
+    }));
+  }, [salesData?.invoices]);
+
+  const visibleInvoices = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return mappedInvoices.filter((inv) => {
+      if (invoiceFilter !== 'All' && inv.status !== invoiceFilter) return false;
+      if (!q) return true;
+      return (
+        inv.id.toLowerCase().includes(q) ||
+        inv.customer.toLowerCase().includes(q) ||
+        inv.method.toLowerCase().includes(q) ||
+        inv.cashier.toLowerCase().includes(q) ||
+        (inv.bankName && inv.bankName.toLowerCase().includes(q))
+      );
+    });
+  }, [mappedInvoices, invoiceFilter, searchQuery]);
+
+  const rangeLabel =
+    dateRange === 'custom' && customDateRange
+      ? `${customDateRange.startDate} to ${customDateRange.endDate} · live`
+      : `Last ${dateRange === '30d' ? '30 days' : dateRange === '90d' ? '90 days' : '7 days'} · live`;
+
+  const collectedShort =
+    totalRevenue >= 1000
+      ? `${(totalRevenue / 1000).toFixed(1)}K`
+      : `${Math.round(totalRevenue)}`;
 
   return (
     <div className="space-y-5">
-      {/* Action Buttons + Date Range */}
+      {/* Action Buttons + Date Range (with Custom calendar popover matching Overview) */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
+        <div className="flex flex-wrap items-center gap-2.5">
           <button
             type="button"
             onClick={onNewSale}
@@ -162,37 +289,26 @@ export const SalesDashboardView: React.FC<SalesDashboardViewProps> = ({
             <Plus className="h-4 w-4" strokeWidth={2.4} />
             <span>New sale</span>
           </button>
-          <button
-            type="button"
+          <Link
+            href="/admin/approvals?tab=payment"
             className="inline-flex h-[42px] items-center justify-center rounded-full border border-[#DDE7E9] bg-white px-5 text-[13px] font-semibold text-[#038593] hover:bg-[#F3FAFA]"
           >
             Record payment
-          </button>
+          </Link>
+          {(selectedBranch !== 'All branches' || selectedDepartment !== 'All departments') && (
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#E6F6F7] px-3 py-1 text-[11.5px] font-semibold text-[#038593]">
+              <Building2 className="h-3.5 w-3.5" />
+              {selectedBranch} · {selectedDepartment}
+            </span>
+          )}
         </div>
 
-        <div className="inline-flex w-fit items-center gap-1 rounded-[10px] border border-[#E6ECEE] bg-white p-1">
-          {(
-            [
-              { key: '7d', label: '7 days' },
-              { key: '30d', label: '30 days' },
-              { key: '90d', label: '90 days' },
-              { key: 'custom', label: 'Custom' },
-            ] as const
-          ).map((opt) => (
-            <button
-              key={opt.key}
-              type="button"
-              onClick={() => setRange(opt.key)}
-              className={`rounded-[7px] px-3 py-1.5 text-[12px] font-semibold transition-colors ${
-                range === opt.key
-                  ? 'bg-[#038593] text-white'
-                  : 'text-[#4B5563] hover:text-[#038593]'
-              }`}
-            >
-              {opt.label}
-            </button>
-          ))}
-        </div>
+        <DateRangeSelector
+          dateRange={dateRange}
+          onDateRangeChange={onDateRangeChange}
+          customDateRange={customDateRange}
+          onCustomDateRangeChange={onCustomDateRangeChange}
+        />
       </div>
 
       {/* 4 KPI Cards */}
@@ -205,12 +321,15 @@ export const SalesDashboardView: React.FC<SalesDashboardViewProps> = ({
             <span>Sales today</span>
           </div>
           <p className="mt-3 text-[20px] font-bold tracking-[-0.02em] text-[#038593] sm:text-[24px]">
-            {formatSaleLkr(summary?.totalRevenue ?? 0)}
+            {formatSaleLkr(salesToday)}
           </p>
           <span className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-[#E6F6F7] px-2 py-0.5 text-[10.5px] font-semibold text-[#038593]">
-            Live DB revenue
+            Live · {selectedBranch}
           </span>
-          <MiniSparkline data={[22, 26, 21, 24, 19, 17, 25]} color="#0297A5" />
+          <MiniSparkline
+            data={trendSeries.length ? trendSeries.map((t) => Math.round(t.sales / 1000)) : [0, 0]}
+            color="#0297A5"
+          />
         </div>
 
         <div className="rounded-[18px] border border-[#E4ECEE] bg-white p-4 shadow-[0_2px_10px_rgba(3,133,147,0.03)] sm:p-5">
@@ -226,7 +345,10 @@ export const SalesDashboardView: React.FC<SalesDashboardViewProps> = ({
           <span className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-[#E6F6F7] px-2 py-0.5 text-[10.5px] font-semibold text-[#038593]">
             {summary?.pendingPayments ?? 0} pending
           </span>
-          <MiniSparkline data={[14, 16, 15, 19, 18, 22, summary?.totalInvoices ?? 1]} color="#0297A5" />
+          <MiniSparkline
+            data={trendSeries.length ? trendSeries.map((t) => t.invoices) : [0, 0]}
+            color="#0297A5"
+          />
         </div>
 
         <div className="rounded-[18px] border border-[#E4ECEE] bg-white p-4 shadow-[0_2px_10px_rgba(3,133,147,0.03)] sm:p-5">
@@ -237,10 +359,13 @@ export const SalesDashboardView: React.FC<SalesDashboardViewProps> = ({
             <span>Collected</span>
           </div>
           <p className="mt-3 text-[20px] font-bold tracking-[-0.02em] text-[#038593] sm:text-[24px]">
-            {formatSaleLkr(summary?.totalRevenue ?? 0)}
+            {formatSaleLkr(totalRevenue)}
           </p>
           <p className="mt-1.5 text-[11px] text-[#6B7280]">Cash, Card, Transfer</p>
-          <MiniSparkline data={[12, 17, 16, 19, 21, 22, 24]} color="#0297A5" />
+          <MiniSparkline
+            data={trendSeries.length ? trendSeries.map((t) => Math.round(t.sales / 1000)) : [0, 0]}
+            color="#0297A5"
+          />
         </div>
 
         <div className="rounded-[18px] border border-[#E4ECEE] bg-white p-4 shadow-[0_2px_10px_rgba(3,133,147,0.03)] sm:p-5">
@@ -251,12 +376,12 @@ export const SalesDashboardView: React.FC<SalesDashboardViewProps> = ({
             <span>Unpaid balance</span>
           </div>
           <p className="mt-3 text-[20px] font-bold tracking-[-0.02em] text-[#038593] sm:text-[24px]">
-            LKR 43,500.00
+            {formatSaleLkr(unpaidAmount)}
           </p>
           <span className="mt-1.5 inline-flex rounded-full bg-[#FDF1E0] px-2 py-0.5 text-[10.5px] font-semibold text-[#B45309]">
-            9 invoices
+            {unpaidCount} {unpaidCount === 1 ? 'invoice' : 'invoices'}
           </span>
-          <MiniSparkline data={[16, 18, 17, 19, 20, 21, 22]} color="#EA9127" />
+          <MiniSparkline data={[unpaidCount, Math.max(0, unpaidCount - 1), unpaidCount]} color="#EA9127" />
         </div>
       </div>
 
@@ -265,14 +390,12 @@ export const SalesDashboardView: React.FC<SalesDashboardViewProps> = ({
         <section className="rounded-[20px] border border-[#E4ECEE] bg-white p-5 shadow-[0_2px_10px_rgba(3,133,147,0.03)] lg:col-span-8 sm:p-6">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <h3 className="text-[14px] font-bold text-[#1F2937]">
-                Sales and collections
-              </h3>
+              <h3 className="text-[14px] font-bold text-[#1F2937]">Sales and collections</h3>
               <p className="mt-1 text-[24px] font-bold tracking-[-0.02em] text-[#038593]">
-                LKR 1,842,300.00
+                {formatSaleLkr(seriesTotal)}
               </p>
               <span className="mt-1 inline-flex rounded-full bg-[#E6F6F7] px-2.5 py-0.5 text-[11px] font-semibold text-[#038593]">
-                +8.4% vs last week
+                {rangeLabel}
               </span>
             </div>
 
@@ -315,16 +438,23 @@ export const SalesDashboardView: React.FC<SalesDashboardViewProps> = ({
             <div className="mt-4 h-[250px] w-full">
               <ResponsiveContainer width="100%" height="100%">
                 <ComposedChart
-                  data={SALES_TREND_DATA}
+                  data={trendSeries}
                   margin={{ top: 10, right: 6, left: -16, bottom: 0 }}
                 >
                   <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#EEF3F4" />
                   <XAxis dataKey="day" axisLine={false} tickLine={false} tick={{ fill: '#6B7280', fontSize: 11.5 }} />
-                  <YAxis yAxisId="left" domain={[0, 45]} axisLine={false} tickLine={false} tick={{ fill: '#6B7280', fontSize: 11 }} />
+                  <YAxis
+                    yAxisId="left"
+                    allowDecimals={false}
+                    domain={[0, (max: number) => Math.max(5, Math.ceil(max * 1.2))]}
+                    axisLine={false}
+                    tickLine={false}
+                    tick={{ fill: '#6B7280', fontSize: 11 }}
+                  />
                   <YAxis
                     yAxisId="right"
                     orientation="right"
-                    domain={[0, 450000]}
+                    domain={[0, 'auto']}
                     axisLine={false}
                     tickLine={false}
                     tick={{ fill: '#6B7280', fontSize: 11 }}
@@ -351,7 +481,7 @@ export const SalesDashboardView: React.FC<SalesDashboardViewProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#EEF3F4]">
-                  {SALES_TREND_DATA.map((row) => (
+                  {trendSeries.map((row) => (
                     <tr key={row.day}>
                       <td className="px-4 py-2 font-medium">{row.day}</td>
                       <td className="px-4 py-2 font-semibold text-[#038593]">{row.invoices}</td>
@@ -380,43 +510,44 @@ export const SalesDashboardView: React.FC<SalesDashboardViewProps> = ({
           <div>
             <h3 className="text-[14.5px] font-bold text-[#1F2937]">Needs your attention</h3>
             <ul className="mt-3.5 space-y-2.5">
-              <li className="flex items-center justify-between rounded-[14px] border border-[#EEF3F4] px-3 py-2.5">
-                <span className="inline-flex items-center gap-2.5 text-[13px] font-medium text-[#374151]">
-                  <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#FDECEC] text-[#DC2626]">
-                    <AlertCircle className="h-4 w-4" />
+              <li>
+                <Link
+                  href="/admin/approvals?tab=payment"
+                  className="flex items-center justify-between rounded-[14px] border border-[#EEF3F4] px-3 py-2.5 hover:bg-[#F5FAFA]"
+                >
+                  <span className="inline-flex items-center gap-2.5 text-[13px] font-medium text-[#374151]">
+                    <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#FDECEC] text-[#DC2626]">
+                      <AlertCircle className="h-4 w-4" />
+                    </span>
+                    Overdue invoices
                   </span>
-                  Overdue invoices
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="rounded-full bg-[#FDECEC] px-2 py-0.5 text-[11px] font-bold text-[#DC2626]">• 4</span>
-                  <ChevronRight className="h-4 w-4 text-[#9CA3AF]" />
-                </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="rounded-full bg-[#FDECEC] px-2 py-0.5 text-[11px] font-bold text-[#DC2626]">
+                      {overdueInvoices}
+                    </span>
+                    <ChevronRight className="h-4 w-4 text-[#9CA3AF]" />
+                  </span>
+                </Link>
               </li>
 
-              <li className="flex items-center justify-between rounded-[14px] border border-[#EEF3F4] px-3 py-2.5">
-                <span className="inline-flex items-center gap-2.5 text-[13px] font-medium text-[#374151]">
-                  <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#FDF1E0] text-[#B45309]">
-                    <CreditCard className="h-4 w-4" />
+              <li>
+                <Link
+                  href="/admin/approvals?tab=payment"
+                  className="flex items-center justify-between rounded-[14px] border border-[#EEF3F4] px-3 py-2.5 hover:bg-[#F5FAFA]"
+                >
+                  <span className="inline-flex items-center gap-2.5 text-[13px] font-medium text-[#374151]">
+                    <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#FDF1E0] text-[#B45309]">
+                      <CreditCard className="h-4 w-4" />
+                    </span>
+                    Pending payments
                   </span>
-                  Credit note approvals
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="rounded-full bg-[#FDF1E0] px-2 py-0.5 text-[11px] font-bold text-[#B45309]">2</span>
-                  <ChevronRight className="h-4 w-4 text-[#9CA3AF]" />
-                </span>
-              </li>
-
-              <li className="flex items-center justify-between rounded-[14px] border border-[#EEF3F4] px-3 py-2.5">
-                <span className="inline-flex items-center gap-2.5 text-[13px] font-medium text-[#374151]">
-                  <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#FDF1E0] text-[#B45309]">
-                    <Percent className="h-4 w-4" />
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="rounded-full bg-[#FDF1E0] px-2 py-0.5 text-[11px] font-bold text-[#B45309]">
+                      {unpaidCount}
+                    </span>
+                    <ChevronRight className="h-4 w-4 text-[#9CA3AF]" />
                   </span>
-                  Discounts awaiting approval
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="rounded-full bg-[#FDF1E0] px-2 py-0.5 text-[11px] font-bold text-[#B45309]">1</span>
-                  <ChevronRight className="h-4 w-4 text-[#9CA3AF]" />
-                </span>
+                </Link>
               </li>
 
               <li>
@@ -432,7 +563,9 @@ export const SalesDashboardView: React.FC<SalesDashboardViewProps> = ({
                     Held sales
                   </span>
                   <span className="inline-flex items-center gap-1.5">
-                    <span className="rounded-full bg-[#EEF2F3] px-2 py-0.5 text-[11px] font-bold text-[#4B5563]">3</span>
+                    <span className="rounded-full bg-[#EEF2F3] px-2 py-0.5 text-[11px] font-bold text-[#4B5563]">
+                      {heldCount}
+                    </span>
                     <ChevronRight className="h-4 w-4 text-[#9CA3AF]" />
                   </span>
                 </button>
@@ -441,7 +574,7 @@ export const SalesDashboardView: React.FC<SalesDashboardViewProps> = ({
           </div>
 
           <div className="mt-4 flex justify-end">
-            <Link href="/admin/repairs" className="inline-flex items-center gap-1 text-[12.5px] font-semibold text-[#038593] hover:underline">
+            <Link href="/admin/approvals" className="inline-flex items-center gap-1 text-[12.5px] font-semibold text-[#038593] hover:underline">
               <span>See all</span>
               <ArrowRight className="h-3.5 w-3.5" />
             </Link>
@@ -449,29 +582,44 @@ export const SalesDashboardView: React.FC<SalesDashboardViewProps> = ({
         </section>
       </div>
 
-      {/* Row 3: Payment methods + Top selling items + Sales by branch */}
+      {/* Row 3: Payment methods + Bank breakdown + Top selling items + Sales by branch */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        {/* Payment methods */}
+        {/* Payment methods + Card/Transfer by Bank */}
         <section className="rounded-[20px] border border-[#E4ECEE] bg-white p-5 shadow-[0_2px_10px_rgba(3,133,147,0.03)] lg:col-span-4">
           <h3 className="text-[14.5px] font-bold text-[#1F2937]">Payment methods</h3>
           <div className="mt-4 flex items-center gap-4">
             <div className="relative h-[126px] w-[126px] shrink-0">
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie data={PAYMENT_METHODS_DATA} dataKey="pct" cx="50%" cy="50%" innerRadius={42} outerRadius={58} stroke="none">
-                    {PAYMENT_METHODS_DATA.map((seg) => (
-                      <Cell key={seg.name} fill={seg.color} />
-                    ))}
-                  </Pie>
-                </PieChart>
-              </ResponsiveContainer>
-              <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center leading-tight">
+              <div className="pointer-events-none absolute inset-0 z-0 flex flex-col items-center justify-center leading-tight">
                 <span className="text-[10.5px] text-[#6B7280]">Total</span>
-                <span className="text-[15px] font-bold text-[#038593]">241.0K</span>
+                <span className="text-[15px] font-bold text-[#038593]">{collectedShort}</span>
+              </div>
+              <div className="relative z-10 h-full w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <PieChart>
+                    <Pie
+                      data={paymentMethods}
+                      dataKey="pct"
+                      nameKey="name"
+                      cx="50%"
+                      cy="50%"
+                      innerRadius={42}
+                      outerRadius={58}
+                      stroke="none"
+                    >
+                      {paymentMethods.map((seg) => (
+                        <Cell key={seg.name} fill={seg.color} />
+                      ))}
+                    </Pie>
+                    <Tooltip
+                      wrapperStyle={{ zIndex: 40, pointerEvents: 'none' }}
+                      formatter={(val: number, name: string) => [`${val}%`, name]}
+                    />
+                  </PieChart>
+                </ResponsiveContainer>
               </div>
             </div>
             <ul className="flex-1 space-y-2 text-[12.5px]">
-              {PAYMENT_METHODS_DATA.map((m) => (
+              {paymentMethods.map((m) => (
                 <li key={m.name} className="flex items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-2 text-[#4B5563]">
                     <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: m.color }} />
@@ -484,15 +632,48 @@ export const SalesDashboardView: React.FC<SalesDashboardViewProps> = ({
           </div>
 
           <div className="mt-4 space-y-1.5 border-t border-[#EEF3F4] pt-3 text-[12.5px]">
-            {PAYMENT_METHODS_DATA.map((m) => (
+            {paymentMethods.map((m) => (
               <div key={m.name} className="flex justify-between">
                 <span className="text-[#4B5563]">{m.name}</span>
                 <span className="font-semibold text-[#1F2937]">{formatSaleLkr(m.amount)}</span>
               </div>
             ))}
           </div>
+
+          {/* Card & Bank Transfer breakdown by Bank */}
+          <div className="mt-4 border-t border-[#EEF3F4] pt-3">
+            <div className="flex items-center gap-1.5 text-[12px] font-bold text-[#1F2937]">
+              <Landmark className="h-3.5 w-3.5 text-[#038593]" />
+              <span>Card &amp; Transfer by bank</span>
+            </div>
+            {bankBreakdown.length === 0 ? (
+              <p className="mt-2 text-[11.5px] text-[#6B7280]">
+                No Card or Bank Transfer collections in this range.
+              </p>
+            ) : (
+              <ul className="mt-2.5 space-y-2">
+                {bankBreakdown.map((bk) => (
+                  <li
+                    key={bk.bank}
+                    className="rounded-[10px] border border-[#EEF3F4] bg-[#FBFDFE] px-3 py-2 text-[11.5px]"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-[#1F2937]">{bk.bank}</span>
+                      <span className="font-bold text-[#038593]">{formatSaleLkr(bk.total)}</span>
+                    </div>
+                    <div className="mt-1 flex flex-wrap items-center gap-3 text-[10.5px] text-[#6B7280]">
+                      <span>Card: {formatSaleLkr(bk.cardAmount)}</span>
+                      <span>Transfer: {formatSaleLkr(bk.transferAmount)}</span>
+                      <span>{bk.count} {bk.count === 1 ? 'txn' : 'txns'}</span>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
           <p className="mt-3 text-[11.5px] text-[#6B7280]">
-            Collected <span className="font-bold text-[#038593]">LKR 241,000.00</span>
+            Collected <span className="font-bold text-[#038593]">{formatSaleLkr(totalRevenue)}</span>
           </p>
         </section>
 
@@ -500,28 +681,34 @@ export const SalesDashboardView: React.FC<SalesDashboardViewProps> = ({
         <section className="flex flex-col justify-between rounded-[20px] border border-[#E4ECEE] bg-white p-5 shadow-[0_2px_10px_rgba(3,133,147,0.03)] lg:col-span-4">
           <div>
             <h3 className="text-[14.5px] font-bold text-[#1F2937]">Top selling items</h3>
-            <ul className="mt-3.5 space-y-3">
-              {TOP_SELLING_ITEMS.map((item) => (
-                <li key={item.name} className="flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-3">
-                    <span className="flex h-8 w-8 items-center justify-center rounded-[9px] bg-[#E6F6F7] text-[#038593]">
-                      {item.icon === 'screen' && <Smartphone className="h-4 w-4" />}
-                      {item.icon === 'battery' && <Battery className="h-4 w-4" />}
-                      {item.icon === 'charger' && <Plug className="h-4 w-4" />}
-                      {item.icon === 'case' && <Shield className="h-4 w-4" />}
-                      {item.icon === 'audio' && <Headphones className="h-4 w-4" />}
-                    </span>
-                    <div>
-                      <p className="text-[13px] font-semibold text-[#1F2937]">{item.name}</p>
-                      <p className="text-[11px] text-[#6B7280]">{item.units} units</p>
+            {topSellingItems.length === 0 ? (
+              <p className="mt-4 text-[12.5px] text-[#6B7280]">
+                No item sales recorded in this range.
+              </p>
+            ) : (
+              <ul className="mt-3.5 space-y-3">
+                {topSellingItems.map((item) => (
+                  <li key={item.name} className="flex items-center justify-between gap-3">
+                    <div className="flex min-w-0 items-center gap-3">
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[9px] bg-[#E6F6F7] text-[#038593]">
+                        {item.icon === 'screen' && <Smartphone className="h-4 w-4" />}
+                        {item.icon === 'battery' && <Battery className="h-4 w-4" />}
+                        {item.icon === 'charger' && <Plug className="h-4 w-4" />}
+                        {item.icon === 'case' && <Shield className="h-4 w-4" />}
+                        {item.icon === 'audio' && <Headphones className="h-4 w-4" />}
+                      </span>
+                      <div className="min-w-0">
+                        <p className="truncate text-[13px] font-semibold text-[#1F2937]">{item.name}</p>
+                        <p className="text-[11px] text-[#6B7280]">{item.units} units</p>
+                      </div>
                     </div>
-                  </div>
-                  <span className="text-[12.5px] font-bold text-[#038593]">
-                    {formatSaleLkr(item.amount)}
-                  </span>
-                </li>
-              ))}
-            </ul>
+                    <span className="shrink-0 text-[12.5px] font-bold text-[#038593]">
+                      {formatSaleLkr(item.amount)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
 
           <div className="mt-4 flex justify-end">
@@ -537,7 +724,7 @@ export const SalesDashboardView: React.FC<SalesDashboardViewProps> = ({
           <div>
             <h3 className="text-[14.5px] font-bold text-[#1F2937]">Sales by branch</h3>
             <ul className="mt-4 space-y-4">
-              {SALES_BY_BRANCH.map((b) => (
+              {salesByBranch.map((b) => (
                 <li key={b.name}>
                   <div className="flex justify-between text-[12.5px]">
                     <span className="font-semibold text-[#374151]">{b.name}</span>
@@ -546,7 +733,7 @@ export const SalesDashboardView: React.FC<SalesDashboardViewProps> = ({
                   <div className="mt-1.5 h-[6px] w-full overflow-hidden rounded-full bg-[#E6EFF0]">
                     <div
                       className="h-full rounded-full bg-[#02A9B7]"
-                      style={{ width: `${Math.round((b.amount / b.max) * 100)}%` }}
+                      style={{ width: `${Math.round((b.amount / Math.max(1, b.max)) * 100)}%` }}
                     />
                   </div>
                 </li>
@@ -593,26 +780,41 @@ export const SalesDashboardView: React.FC<SalesDashboardViewProps> = ({
                 <th className="py-2.5 pr-3 font-medium">Customer</th>
                 <th className="py-2.5 pr-3 text-right font-medium">Total</th>
                 <th className="py-2.5 px-3 font-medium">Status</th>
-                <th className="py-2.5 pr-3 font-medium">Method</th>
+                <th className="py-2.5 pr-3 font-medium">Method / Bank</th>
                 <th className="py-2.5 pr-3 font-medium">Cashier</th>
                 <th className="py-2.5 text-right font-medium">Time</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#EEF3F4]">
-              {visibleInvoices.map((inv, idx) => (
-                <tr key={inv.id} className={idx === 1 ? 'bg-[#EAF7F8]/70' : 'hover:bg-[#F8FCFC]'}>
-                  <td className="py-3 pr-3 font-bold text-[#038593]">{inv.id}</td>
-                  <td className="py-3 pr-3 text-[#374151]">
-                    {inv.customer}
-                    {inv.phoneSuffix && <span className="ml-1.5 text-[#9CA3AF]">•••• {inv.phoneSuffix}</span>}
+              {visibleInvoices.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="py-8 text-center text-[13px] text-[#6B7280]">
+                    No invoices match the selected branch, department, or date range.
                   </td>
-                  <td className="py-3 pr-3 text-right font-semibold text-[#1F2937]">{formatSaleLkr(inv.total)}</td>
-                  <td className="py-3 px-3"><StatusBadge status={inv.status} /></td>
-                  <td className="py-3 pr-3 text-[#4B5563]">{inv.method}</td>
-                  <td className="py-3 pr-3 text-[#4B5563]">{inv.cashier}</td>
-                  <td className="py-3 text-right text-[#6B7280]">{inv.time}</td>
                 </tr>
-              ))}
+              ) : (
+                visibleInvoices.map((inv, idx) => (
+                  <tr key={inv.id} className={idx === 1 ? 'bg-[#EAF7F8]/70' : 'hover:bg-[#F8FCFC]'}>
+                    <td className="py-3 pr-3 font-bold text-[#038593]">{inv.id}</td>
+                    <td className="py-3 pr-3 text-[#374151]">
+                      {inv.customer}
+                      {inv.phoneSuffix && <span className="ml-1.5 text-[#9CA3AF]">•••• {inv.phoneSuffix}</span>}
+                    </td>
+                    <td className="py-3 pr-3 text-right font-semibold text-[#1F2937]">{formatSaleLkr(inv.total)}</td>
+                    <td className="py-3 px-3"><StatusBadge status={inv.status} /></td>
+                    <td className="py-3 pr-3 text-[#4B5563]">
+                      <span>{inv.method}</span>
+                      {inv.bankName && (
+                        <span className="ml-1.5 rounded-full bg-[#EEF2F3] px-2 py-0.5 text-[10px] font-medium text-[#374151]">
+                          {inv.bankName}
+                        </span>
+                      )}
+                    </td>
+                    <td className="py-3 pr-3 text-[#4B5563]">{inv.cashier}</td>
+                    <td className="py-3 text-right text-[#6B7280]">{inv.time}</td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>
@@ -628,6 +830,7 @@ export const SalesDashboardView: React.FC<SalesDashboardViewProps> = ({
               <p className="mt-1 text-[12px] text-[#6B7280]">
                 {inv.customer}
                 {inv.phoneSuffix && ` •••• ${inv.phoneSuffix}`}
+                {inv.bankName && ` · ${inv.bankName}`}
               </p>
               <div className="mt-2 flex items-center justify-between">
                 <span className="text-[14px] font-bold text-[#038593]">{formatSaleLkr(inv.total)}</span>

@@ -14,7 +14,8 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
-import { SEARCH_DATASET, type SearchResultItem } from './modal-data';
+import type { SearchResultItem } from './modal-data';
+import { useGlobalSearchQuery } from '@/services/api/adminScreensApiSlice';
 
 interface GlobalSearchModalProps {
   open: boolean;
@@ -78,9 +79,13 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
   selectedBranch,
   onShowAllBranches,
 }) => {
-  const [query, setQuery] = useState('ama');
+  const [query, setQuery] = useState('');
   const [category, setCategory] = useState<CategoryKey>('all');
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const { data: searchRes } = useGlobalSearchQuery(
+    { q: query.trim(), branch: selectedBranch },
+    { skip: !open },
+  );
 
   useEffect(() => {
     if (!open) return;
@@ -95,20 +100,17 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
     };
   }, [open, onClose]);
 
-  const branchFiltered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return SEARCH_DATASET.filter((item) => {
-      const matchesBranch =
-        selectedBranch === 'All branches' || item.branch === selectedBranch;
-      if (!matchesBranch) return false;
-      if (!q) return true;
-      return (
-        item.title.toLowerCase().includes(q) ||
-        item.subtitle.toLowerCase().includes(q) ||
-        item.category.toLowerCase().includes(q)
-      );
-    });
-  }, [query, selectedBranch]);
+  const branchFiltered: SearchResultItem[] = useMemo(() => {
+    return (searchRes?.data.results ?? []).map((r) => ({
+      id: r.id,
+      category: r.category,
+      title: r.title,
+      subtitle: r.subtitle,
+      branch: r.branch,
+      href: r.href,
+      badge: r.badge,
+    }));
+  }, [searchRes]);
 
   const counts = useMemo(() => {
     const map: Record<CategoryKey, number> = {

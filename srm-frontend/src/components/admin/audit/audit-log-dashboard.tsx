@@ -29,6 +29,9 @@ import { Line, LineChart, ResponsiveContainer } from 'recharts';
 import { OverviewSidebar } from '@/components/admin/overview/overview-sidebar';
 import { OverviewHeader } from '@/components/admin/overview/overview-header';
 import type { DateRangeKey } from '@/components/admin/overview/overview-data';
+import type { CustomDateRange } from '@/components/admin/overview/modals/date-range-popover';
+import { DateRangeSelector } from '@/components/admin/overview/modals/date-range-selector';
+import { useSelectedBranch } from '@/hooks/useSelectedBranch';
 import {
   AUDIT_CATEGORIES,
   EVENTS_SPARKLINE,
@@ -36,6 +39,7 @@ import {
   type AuditLogEntry,
   type AuditResult,
 } from './audit-log-data';
+import { AuditLogDetailModal } from './audit-log-detail-modal';
 import { useGetAuditLogScreenQuery } from '@/services/api/adminScreensApiSlice';
 import { toast } from 'sonner';
 
@@ -104,20 +108,37 @@ function ResultBadge({ result }: { result: AuditResult }) {
 export const AuditLogDashboard: React.FC = () => {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [selectedBranch, setSelectedBranch] = useState('All branches');
+  const [selectedBranch, setSelectedBranch] = useSelectedBranch();
   const [selectedDepartment, setSelectedDepartment] = useState('All departments');
   const [dateRange, setDateRange] = useState<DateRangeKey>('7d');
+  const [customDateRange, setCustomDateRange] = useState<CustomDateRange | null>(null);
   const [headerSearch, setHeaderSearch] = useState('');
 
   const [category, setCategory] = useState<AuditCategory>('All activity');
   const [resultFilter, setResultFilter] = useState<'All' | AuditResult>('All');
   const [viewMode, setViewMode] = useState<'table' | 'timeline'>('table');
-  const [selectedIds, setSelectedIds] = useState<string[]>(['al-3']);
-  const [showJobFilterChip, setShowJobFilterChip] = useState(true);
-  const [showNewBanner, setShowNewBanner] = useState(true);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [showJobFilterChip, setShowJobFilterChip] = useState(false);
+  const [showNewBanner, setShowNewBanner] = useState(false);
   const [rowsPerPage, setRowsPerPage] = useState<25 | 50 | 100>(50);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [activeEntryId, setActiveEntryId] = useState<string | null>(null);
+  const [exportCount, setExportCount] = useState(0);
 
-  const { data: auditRes } = useGetAuditLogScreenQuery();
+  const {
+    data: auditRes,
+    isLoading,
+    isFetching,
+    isError,
+    error,
+    refetch,
+  } = useGetAuditLogScreenQuery({
+    branch: selectedBranch,
+    range: dateRange,
+    ...(dateRange === 'custom' && customDateRange
+      ? { startDate: customDateRange.startDate, endDate: customDateRange.endDate }
+      : {}),
+  });
   const auditData = auditRes?.data;
 
   const liveEntries: AuditLogEntry[] = useMemo(() => {
@@ -129,7 +150,9 @@ export const AuditLogDashboard: React.FC = () => {
             ? 'user'
             : e.module === 'Repair'
               ? 'repair'
-              : 'export';
+              : e.module === 'Inventory'
+                ? 'stock'
+                : 'credit';
       const category: AuditCategory =
         e.module === 'Security'
           ? 'Security events'
@@ -165,6 +188,13 @@ export const AuditLogDashboard: React.FC = () => {
     return liveEntries.filter((entry) => {
       if (category !== 'All activity' && entry.category !== category) return false;
       if (resultFilter !== 'All' && entry.result !== resultFilter) return false;
+      if (selectedDepartment !== 'All departments') {
+        const sub = entry.subtitle.toLowerCase();
+        if (selectedDepartment === 'Repair' && !sub.includes('repair')) return false;
+        if (selectedDepartment === 'Sales' && !sub.includes('sales')) return false;
+        if (selectedDepartment === 'Inventory' && !sub.includes('inventory')) return false;
+        if (selectedDepartment === 'Users & Approvals' && !sub.includes('users')) return false;
+      }
       if (!q) return true;
       return (
         entry.title.toLowerCase().includes(q) ||
@@ -173,7 +203,30 @@ export const AuditLogDashboard: React.FC = () => {
         entry.subtitle.toLowerCase().includes(q)
       );
     });
-  }, [liveEntries, category, resultFilter, headerSearch]);
+  }, [liveEntries, category, resultFilter, selectedDepartment, headerSearch]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredEntries.length / rowsPerPage));
+  const safePage = Math.min(currentPage, totalPages);
+  const paginatedEntries = useMemo(() => {
+    const start = (safePage - 1) * rowsPerPage;
+    return filteredEntries.slice(start, start + rowsPerPage);
+  }, [filteredEntries, safePage, rowsPerPage]);
+
+  const handleExportEntries = (items: AuditLogEntry[], filename: string) => {
+    if (items.length === 0) {
+      toast.info('No entries to export');
+      return;
+    }
+    const blob = new Blob([JSON.stringify(items, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(url);
+    setExportCount((c) => c + 1);
+    toast.success(`Exported ${items.length} audit ${items.length === 1 ? 'entry' : 'entries'}`);
+  };
 
   const toggleSelect = (id: string) => {
     setSelectedIds((prev) =>
@@ -234,7 +287,7 @@ export const AuditLogDashboard: React.FC = () => {
               <div className="flex items-center gap-2.5">
                 <button
                   type="button"
-                  onClick={() => toast.success('Audit log export queued')}
+                  onClick={() => handleExportEntries(filteredEntries, `audit-log-${dateRange}.json`)}
                   className="inline-flex h-[40px] items-center justify-center gap-2 rounded-[10px] bg-[#038593] px-4 text-[13px] font-semibold text-white shadow-[0_4px_12px_rgba(3,133,147,0.2)] hover:bg-[#02717D]"
                 >
                   <Download className="h-4 w-4" />
@@ -242,47 +295,59 @@ export const AuditLogDashboard: React.FC = () => {
                 </button>
                 <button
                   type="button"
-                  onClick={() => toast.success('Audit log refreshed')}
+                  onClick={() => {
+                    refetch();
+                    toast.success('Audit log refreshed');
+                  }}
                   className="inline-flex h-[40px] items-center justify-center gap-2 rounded-[10px] border border-[#DDE7E9] bg-white px-4 text-[13px] font-semibold text-[#038593] hover:bg-[#F3FAFA]"
                 >
-                  <RefreshCw className="h-4 w-4" />
+                  <RefreshCw className={`h-4 w-4 ${isFetching ? 'animate-spin' : ''}`} />
                   <span>Refresh</span>
                 </button>
               </div>
 
-              <div className="inline-flex w-fit items-center gap-1 rounded-[10px] border border-[#E6ECEE] bg-white p-1">
-                {(
-                  [
-                    { key: '7d', label: '7 days' },
-                    { key: '30d', label: '30 days' },
-                    { key: '90d', label: '90 days' },
-                  ] as const
-                ).map((opt) => (
-                  <button
-                    key={opt.key}
-                    type="button"
-                    onClick={() => setDateRange(opt.key)}
-                    className={`rounded-[7px] px-3 py-1.5 text-[12px] font-semibold transition-colors ${
-                      dateRange === opt.key
-                        ? 'bg-[#E6F6F7] text-[#038593]'
-                        : 'text-[#4B5563] hover:text-[#038593]'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
+              <DateRangeSelector
+                variant="soft"
+                dateRange={dateRange}
+                onDateRangeChange={setDateRange}
+                customDateRange={customDateRange}
+                onCustomDateRangeChange={setCustomDateRange}
+              />
             </div>
+
+            {/* Error Banner if API fails */}
+            {isError && (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-[14px] border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 text-[12.5px] text-[#B91C1C]">
+                <span>
+                  Could not load audit log from backend (
+                  {(error as any)?.status || (error as any)?.data?.message || 'Network/Server error'}
+                  ). Make sure the backend API is running without errors.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => refetch()}
+                  className="rounded-[8px] bg-[#DC2626] px-3 py-1 text-[11.5px] font-semibold text-white hover:bg-[#B91C1C]"
+                >
+                  Retry
+                </button>
+              </div>
+            )}
 
             {/* 4 KPI Cards */}
             <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
               <div className="rounded-[18px] border border-[#E4ECEE] bg-white p-4 shadow-[0_2px_10px_rgba(3,133,147,0.03)] sm:p-5">
                 <p className="text-[12px] font-medium text-[#6B7280]">Events in this range</p>
                 <div className="mt-2 flex items-end justify-between gap-2">
-                  <p className="text-[24px] font-bold text-[#038593] sm:text-[26px]">{auditData?.stats.totalEvents ?? filteredEntries.length}</p>
+                  <p className="text-[24px] font-bold text-[#038593] sm:text-[26px]">
+                    {(auditData?.stats.totalEvents ?? filteredEntries.length).toLocaleString()}
+                  </p>
                   <div className="h-[28px] w-[72px] shrink-0" aria-hidden="true">
                     <ResponsiveContainer width="100%" height="100%">
-                      <LineChart data={EVENTS_SPARKLINE}>
+                      <LineChart
+                        data={
+                          auditData?.sparkline?.length ? auditData.sparkline : EVENTS_SPARKLINE
+                        }
+                      >
                         <Line type="monotone" dataKey="v" stroke="#0297A5" strokeWidth={2} dot={false} isAnimationActive={false} />
                       </LineChart>
                     </ResponsiveContainer>
@@ -295,7 +360,7 @@ export const AuditLogDashboard: React.FC = () => {
                 <div className="mt-2 flex items-center justify-between gap-2">
                   <p className="text-[24px] font-bold text-[#038593] sm:text-[26px]">{auditData?.stats.approvals ?? 0}</p>
                   <span className="rounded-full bg-[#FDF1E0] px-2.5 py-0.5 text-[10.5px] font-semibold text-[#B45309]">
-                    5 pending
+                    {auditData?.stats.pendingApprovals ?? 0} pending
                   </span>
                 </div>
               </div>
@@ -314,7 +379,9 @@ export const AuditLogDashboard: React.FC = () => {
               <div className="rounded-[18px] border border-[#E4ECEE] bg-white p-4 shadow-[0_2px_10px_rgba(3,133,147,0.03)] sm:p-5">
                 <p className="text-[12px] font-medium text-[#6B7280]">Exports</p>
                 <div className="mt-2 flex items-baseline justify-between gap-2">
-                  <p className="text-[24px] font-bold text-[#038593] sm:text-[26px]">4</p>
+                  <p className="text-[24px] font-bold text-[#038593] sm:text-[26px]">
+                    {(auditData?.stats.exports ?? 0) + exportCount}
+                  </p>
                   <span className="text-[11px] text-[#6B7280]">This range</span>
                 </div>
               </div>
@@ -342,129 +409,139 @@ export const AuditLogDashboard: React.FC = () => {
               })}
             </div>
 
-            {/* Secondary Filter Bar */}
-            <div className="flex flex-wrap items-center gap-2 text-[12px]">
-              <button
-                type="button"
-                className="inline-flex h-[34px] items-center gap-1.5 rounded-[9px] border border-[#DCE6E8] bg-white px-3 font-semibold text-[#038593] sm:hidden"
-              >
-                <SlidersHorizontal className="h-3.5 w-3.5" />
-                Filters
-              </button>
-
-              <span className="inline-flex h-[34px] items-center gap-1 rounded-[9px] border border-[#DCE6E8] bg-white px-3 text-[#4B5563]">
-                <strong className="text-[#038593]">Date range:</strong> Last 7 days
-              </span>
-
-              <select
-                value={resultFilter}
-                onChange={(e) => setResultFilter(e.target.value as 'All' | AuditResult)}
-                aria-label="Filter by result"
-                className="h-[34px] rounded-[9px] border border-[#DCE6E8] bg-white px-3 font-semibold text-[#038593] focus:outline-none"
-              >
-                <option value="All">Result: All</option>
-                <option value="Success">Success</option>
-                <option value="Pending">Pending</option>
-                <option value="Security">Security</option>
-                <option value="Declined">Declined</option>
-                <option value="Failed">Failed</option>
-              </select>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setCategory('All activity');
-                  setResultFilter('All');
-                  setHeaderSearch('');
-                  setShowJobFilterChip(false);
-                }}
-                className="ml-1 font-semibold text-[#038593] hover:underline"
-              >
-                Clear filters
-              </button>
-            </div>
-
-            {showJobFilterChip && (
-              <span className="inline-flex w-fit items-center gap-1.5 rounded-full bg-[#EEF2F3] px-3 py-1 text-[11.5px] font-medium text-[#4B5563]">
-                Filtered from Job detail
-                <button
-                  type="button"
-                  onClick={() => setShowJobFilterChip(false)}
-                  aria-label="Remove job filter"
-                  className="hover:text-[#038593]"
-                >
-                  <X className="h-3 w-3" />
-                </button>
-              </span>
-            )}
-
-            {/* Sort + Count + Table/Timeline Toggle */}
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <span className="inline-flex h-[34px] items-center gap-1.5 rounded-[9px] border border-[#DCE6E8] bg-white px-3 text-[12px] font-semibold text-[#038593]">
-                  <ArrowDown className="h-3.5 w-3.5" />
-                  Newest first
-                </span>
-                <span className="text-[12.5px] text-[#6B7280]">1,284 entries</span>
-              </div>
-
-              <div className="hidden items-center rounded-[10px] border border-[#DCE6E8] bg-white p-0.5 sm:inline-flex">
-                <button
-                  type="button"
-                  onClick={() => setViewMode('table')}
-                  className={`inline-flex items-center gap-1.5 rounded-[7px] px-3 py-1 text-[12px] font-semibold ${
-                    viewMode === 'table' ? 'bg-[#E6F6F7] text-[#038593]' : 'text-[#4B5563]'
-                  }`}
-                >
-                  <Table2 className="h-3.5 w-3.5" />
-                  Table
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setViewMode('timeline')}
-                  className={`inline-flex items-center gap-1.5 rounded-[7px] px-3 py-1 text-[12px] font-semibold ${
-                    viewMode === 'timeline' ? 'bg-[#E6F6F7] text-[#038593]' : 'text-[#4B5563]'
-                  }`}
-                >
-                  <Clock className="h-3.5 w-3.5" />
-                  Timeline
-                </button>
-              </div>
-            </div>
-
-            {/* New Entries + Export Selected Bar */}
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              {showNewBanner ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowNewBanner(false);
-                    toast.success('Loaded latest audit entries');
-                  }}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-[#E6F6F7] px-3.5 py-1.5 text-[12px] font-semibold text-[#038593] hover:bg-[#D5EEF0]"
-                >
-                  <span className="h-2 w-2 rounded-full bg-[#02A9B7]" />
-                  New entries · tap to show
-                </button>
-              ) : (
-                <span />
-              )}
-
-              {selectedIds.length > 0 && (
-                <div className="inline-flex items-center gap-2 rounded-full bg-[#E6F6F7] py-1 pl-3 pr-1.5 text-[12px]">
-                  <span className="font-semibold text-[#038593]">
-                    {selectedIds.length} selected
-                  </span>
+            {/* Compact Controls Toolbar (2 tight rows) */}
+            <div className="space-y-2">
+              {/* Row 1: Filters + Active chip + Sort & Count */}
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => toast.success(`Exporting ${selectedIds.length} entries`)}
-                    className="inline-flex items-center gap-1 rounded-full bg-[#038593] px-3 py-1 text-[11.5px] font-semibold text-white hover:bg-[#02717D]"
+                    className="inline-flex h-[32px] items-center gap-1.5 rounded-[9px] border border-[#DCE6E8] bg-white px-2.5 font-semibold text-[#038593] sm:hidden"
                   >
-                    <Download className="h-3 w-3" />
-                    Export selected
+                    <SlidersHorizontal className="h-3.5 w-3.5" />
+                    Filters
+                  </button>
+
+                  <span className="inline-flex h-[32px] items-center gap-1 rounded-[9px] border border-[#DCE6E8] bg-white px-2.5 text-[#4B5563]">
+                    <strong className="text-[#038593]">Date range:</strong>{' '}
+                    {dateRange === '30d' ? 'Last 30 days' : dateRange === '90d' ? 'Last 90 days' : 'Last 7 days'}
+                  </span>
+
+                  <select
+                    value={resultFilter}
+                    onChange={(e) => setResultFilter(e.target.value as 'All' | AuditResult)}
+                    aria-label="Filter by result"
+                    className="h-[32px] rounded-[9px] border border-[#DCE6E8] bg-white px-2.5 font-semibold text-[#038593] focus:outline-none"
+                  >
+                    <option value="All">Result: All</option>
+                    <option value="Success">Success</option>
+                    <option value="Pending">Pending</option>
+                    <option value="Security">Security</option>
+                    <option value="Declined">Declined</option>
+                    <option value="Failed">Failed</option>
+                  </select>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCategory('All activity');
+                      setResultFilter('All');
+                      setHeaderSearch('');
+                      setShowJobFilterChip(false);
+                    }}
+                    className="px-1 font-semibold text-[#038593] hover:underline"
+                  >
+                    Clear filters
+                  </button>
+
+                  {showJobFilterChip && (
+                    <span className="inline-flex h-[28px] items-center gap-1 rounded-full bg-[#EEF2F3] px-2.5 text-[11.5px] font-medium text-[#4B5563]">
+                      Filtered from Job detail
+                      <button
+                        type="button"
+                        onClick={() => setShowJobFilterChip(false)}
+                        aria-label="Remove job filter"
+                        className="hover:text-[#038593]"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <span className="inline-flex h-[32px] items-center gap-1.5 rounded-[9px] border border-[#DCE6E8] bg-white px-2.5 text-[12px] font-semibold text-[#038593]">
+                    <ArrowDown className="h-3.5 w-3.5" />
+                    Newest first
+                  </span>
+                  <span className="text-[12px] text-[#6B7280] whitespace-nowrap">
+                    {filteredEntries.length.toLocaleString()} entries
+                  </span>
+                </div>
+              </div>
+
+              {/* Row 2: New entries + Selection export + Table/Timeline toggle */}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  {showNewBanner && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowNewBanner(false);
+                        toast.success('Loaded latest audit entries');
+                      }}
+                      className="inline-flex h-[30px] items-center gap-1.5 rounded-full bg-[#E6F6F7] px-3 text-[11.5px] font-semibold text-[#038593] hover:bg-[#D5EEF0]"
+                    >
+                      <span className="h-2 w-2 rounded-full bg-[#02A9B7]" />
+                      New entries · tap to show
+                    </button>
+                  )}
+
+                  {selectedIds.length > 0 && (
+                    <div className="inline-flex h-[30px] items-center gap-2 rounded-full bg-[#E6F6F7] pl-3 pr-1 text-[11.5px]">
+                      <span className="font-semibold text-[#038593]">
+                        {selectedIds.length} selected
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleExportEntries(
+                            filteredEntries.filter((e) => selectedIds.includes(e.id)),
+                            'audit-log-selected.json',
+                          )
+                        }
+                        className="inline-flex items-center gap-1 rounded-full bg-[#038593] px-2.5 py-0.5 text-[11px] font-semibold text-white hover:bg-[#02717D]"
+                      >
+                        <Download className="h-3 w-3" />
+                        Export selected
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                <div className="hidden items-center rounded-[9px] border border-[#DCE6E8] bg-white p-0.5 sm:inline-flex">
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('table')}
+                    className={`inline-flex items-center gap-1.5 rounded-[7px] px-2.5 py-1 text-[11.5px] font-semibold ${
+                      viewMode === 'table' ? 'bg-[#E6F6F7] text-[#038593]' : 'text-[#4B5563]'
+                    }`}
+                  >
+                    <Table2 className="h-3.5 w-3.5" />
+                    Table
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('timeline')}
+                    className={`inline-flex items-center gap-1.5 rounded-[7px] px-2.5 py-1 text-[11.5px] font-semibold ${
+                      viewMode === 'timeline' ? 'bg-[#E6F6F7] text-[#038593]' : 'text-[#4B5563]'
+                    }`}
+                  >
+                    <Clock className="h-3.5 w-3.5" />
+                    Timeline
                   </button>
                 </div>
-              )}
+              </div>
             </div>
 
             {/* Activity Table / Cards Card */}
@@ -473,7 +550,7 @@ export const AuditLogDashboard: React.FC = () => {
                 <div>
                   <h2 className="text-[15px] font-bold text-[#038593]">Activity</h2>
                   <p className="text-[11.5px] text-[#6B7280]">
-                    1,284 entries · times shown in Asia/Colombo
+                    {filteredEntries.length.toLocaleString()} entries · times shown in Asia/Colombo
                   </p>
                 </div>
                 <span className="inline-flex items-center gap-1.5 text-[11.5px] font-medium text-[#6B7280]">
@@ -507,90 +584,111 @@ export const AuditLogDashboard: React.FC = () => {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#EEF3F4]">
-                      {filteredEntries.map((entry) => {
-                        const checked = selectedIds.includes(entry.id);
-                        return (
-                          <tr
-                            key={entry.id}
-                            className={checked ? 'bg-[#EAF7F8]/70' : 'hover:bg-[#F8FCFC]'}
-                          >
-                            <td className="py-3">
-                              <input
-                                type="checkbox"
-                                checked={checked}
-                                onChange={() => toggleSelect(entry.id)}
-                                aria-label={`Select ${entry.title}`}
-                                className="h-4 w-4 rounded border-[#CFE0E2] accent-[#038593]"
-                              />
-                            </td>
-                            <td className="py-3 pr-3 whitespace-nowrap">
-                              <p className="font-semibold text-[#038593]">{entry.time}</p>
-                              <p className="text-[11px] text-[#6B7280]">{entry.relativeTime}</p>
-                            </td>
-                            <td className="py-3 pr-3">
-                              <div className="flex items-center gap-3">
-                                <EventIcon icon={entry.icon} />
-                                <div>
-                                  <p className="font-bold text-[#038593]">{entry.title}</p>
-                                  <p className="text-[11px] text-[#6B7280]">{entry.subtitle}</p>
+                      {isLoading ? (
+                        <tr>
+                          <td colSpan={8} className="py-10 text-center text-[13px] text-[#6B7280]">
+                            Loading audit log entries…
+                          </td>
+                        </tr>
+                      ) : paginatedEntries.length === 0 ? (
+                        <tr>
+                          <td colSpan={8} className="py-10 text-center text-[13px] text-[#6B7280]">
+                            No audit entries match your current filters.
+                          </td>
+                        </tr>
+                      ) : (
+                        paginatedEntries.map((entry) => {
+                          const checked = selectedIds.includes(entry.id);
+                          return (
+                            <tr
+                              key={entry.id}
+                              onClick={() => setActiveEntryId(entry.id)}
+                              className={`cursor-pointer transition-colors ${
+                                checked ? 'bg-[#EAF7F8]/70 hover:bg-[#E1F3F5]' : 'hover:bg-[#F8FCFC]'
+                              }`}
+                            >
+                              <td className="py-3" onClick={(e) => e.stopPropagation()}>
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={() => toggleSelect(entry.id)}
+                                  aria-label={`Select ${entry.title}`}
+                                  className="h-4 w-4 rounded border-[#CFE0E2] accent-[#038593]"
+                                />
+                              </td>
+                              <td className="py-3 pr-3 whitespace-nowrap">
+                                <p className="font-semibold text-[#038593]">{entry.timeLabel}</p>
+                                <p className="text-[11px] text-[#6B7280]">{entry.relativeTime}</p>
+                              </td>
+                              <td className="py-3 pr-3">
+                                <div className="flex items-center gap-3">
+                                  <EventIcon icon={entry.icon} />
+                                  <div>
+                                    <p className="font-bold text-[#038593]">{entry.title}</p>
+                                    <p className="text-[11px] text-[#6B7280]">{entry.subtitle}</p>
+                                  </div>
                                 </div>
-                              </div>
-                            </td>
-                            <td className="py-3 pr-3">
-                              <div className="flex items-center gap-2">
-                                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#D9EFF1] text-[10px] font-bold text-[#038593]">
-                                  {entry.userInitials}
-                                </span>
-                                <div>
-                                  <p className="font-semibold text-[#038593]">{entry.userName}</p>
-                                  <span className="inline-flex rounded-full bg-[#EEF2F3] px-1.5 py-0.5 text-[9.5px] font-medium text-[#4B5563]">
-                                    {entry.userRole}
+                              </td>
+                              <td className="py-3 pr-3">
+                                <div className="flex items-center gap-2">
+                                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#D9EFF1] text-[10px] font-bold text-[#038593]">
+                                    {entry.userInitials}
                                   </span>
+                                  <div>
+                                    <p className="font-semibold text-[#038593]">{entry.userName}</p>
+                                    <span className="inline-flex rounded-full bg-[#EEF2F3] px-1.5 py-0.5 text-[9.5px] font-medium text-[#4B5563]">
+                                      {entry.userRole}
+                                    </span>
+                                  </div>
                                 </div>
-                              </div>
-                            </td>
-                            <td className="py-3 pr-3">
-                              {entry.recordCode ? (
-                                <span className="font-semibold text-[#038593] underline">
-                                  {entry.recordCode}
-                                </span>
-                              ) : (
-                                <span className="text-[#9CA3AF]">—</span>
-                              )}
-                            </td>
-                            <td className="py-3 pr-3">
-                              <ResultBadge result={entry.result} />
-                            </td>
-                            <td className="py-3 pr-3">
-                              <span className="inline-flex items-center gap-1.5 text-[12px] text-[#4B5563]">
-                                {entry.source === 'Web' ? (
-                                  <Globe className="h-3.5 w-3.5" />
+                              </td>
+                              <td className="py-3 pr-3">
+                                {entry.recordCode ? (
+                                  <span className="font-semibold text-[#038593] underline">
+                                    {entry.recordCode}
+                                  </span>
                                 ) : (
-                                  <Smartphone className="h-3.5 w-3.5" />
+                                  <span className="text-[#9CA3AF]">—</span>
                                 )}
-                                {entry.source}
-                              </span>
-                            </td>
-                            <td className="py-3 text-right">
-                              <ChevronRight className="h-4 w-4 text-[#9CA3AF]" />
-                            </td>
-                          </tr>
-                        );
-                      })}
+                              </td>
+                              <td className="py-3 pr-3">
+                                <ResultBadge result={entry.result} />
+                              </td>
+                              <td className="py-3 pr-3">
+                                <span className="inline-flex items-center gap-1.5 text-[12px] text-[#4B5563]">
+                                  {entry.source === 'Web' ? (
+                                    <Globe className="h-3.5 w-3.5" />
+                                  ) : (
+                                    <Smartphone className="h-3.5 w-3.5" />
+                                  )}
+                                  {entry.source}
+                                </span>
+                              </td>
+                              <td className="py-3 text-right">
+                                <ChevronRight className="h-4 w-4 text-[#9CA3AF]" />
+                              </td>
+                            </tr>
+                          );
+                        })
+                      )}
                     </tbody>
                   </table>
                 </div>
               ) : (
                 <ol className="mt-4 hidden space-y-3 border-l-2 border-[#E6F6F7] pl-5 md:block">
-                  {filteredEntries.map((entry) => (
-                    <li key={entry.id} className="relative flex items-center justify-between rounded-[14px] border border-[#EEF3F4] p-3.5">
+                  {paginatedEntries.map((entry) => (
+                    <li
+                      key={entry.id}
+                      onClick={() => setActiveEntryId(entry.id)}
+                      className="relative flex cursor-pointer items-center justify-between rounded-[14px] border border-[#EEF3F4] p-3.5 hover:bg-[#F8FCFC]"
+                    >
                       <span className="absolute -left-[27px] h-3 w-3 rounded-full bg-[#02A9B7] ring-4 ring-white" />
                       <div className="flex items-center gap-3">
                         <EventIcon icon={entry.icon} />
                         <div>
                           <p className="text-[13px] font-bold text-[#038593]">{entry.title}</p>
                           <p className="text-[11px] text-[#6B7280]">
-                            {entry.userName} · {entry.subtitle} · {entry.time}
+                            {entry.userName} · {entry.subtitle} · {entry.timeLabel}
                           </p>
                         </div>
                       </div>
@@ -602,8 +700,12 @@ export const AuditLogDashboard: React.FC = () => {
 
               {/* Mobile Cards */}
               <ul className="mt-4 space-y-2.5 md:hidden">
-                {filteredEntries.map((entry) => (
-                  <li key={entry.id} className="rounded-[16px] border border-[#EEF3F4] p-3.5">
+                {paginatedEntries.map((entry) => (
+                  <li
+                    key={entry.id}
+                    onClick={() => setActiveEntryId(entry.id)}
+                    className="cursor-pointer rounded-[16px] border border-[#EEF3F4] p-3.5 hover:bg-[#F8FCFC]"
+                  >
                     <div className="flex items-start justify-between gap-2.5">
                       <div className="flex min-w-0 items-start gap-3">
                         <EventIcon icon={entry.icon} />
@@ -613,7 +715,7 @@ export const AuditLogDashboard: React.FC = () => {
                           </p>
                           <p className="mt-0.5 text-[11px] text-[#6B7280]">{entry.subtitle}</p>
                           <p className="mt-1 text-[11px] text-[#6B7280]">
-                            <span className="font-semibold text-[#038593]">{entry.userName}</span> · {entry.time}
+                            <span className="font-semibold text-[#038593]">{entry.userName}</span> · {entry.timeLabel}
                           </p>
                         </div>
                       </div>
@@ -629,28 +731,44 @@ export const AuditLogDashboard: React.FC = () => {
               {/* Pagination Footer */}
               <div className="mt-4 flex flex-col gap-3 border-t border-[#EEF3F4] pt-4 sm:flex-row sm:items-center sm:justify-between">
                 <p className="text-[12px] text-[#6B7280]">
-                  Showing 1 to {rowsPerPage} of 1,284
+                  {filteredEntries.length === 0
+                    ? 'Showing 0 entries'
+                    : `Showing ${(safePage - 1) * rowsPerPage + 1} to ${Math.min(
+                        safePage * rowsPerPage,
+                        filteredEntries.length,
+                      )} of ${filteredEntries.length.toLocaleString()}`}
                 </p>
 
                 <div className="flex items-center gap-1.5">
-                  <button type="button" className="inline-flex h-8 items-center gap-1 rounded-[8px] border border-[#DCE6E8] px-2.5 text-[12px] font-medium text-[#4B5563]">
+                  <button
+                    type="button"
+                    disabled={safePage <= 1}
+                    onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                    className="inline-flex h-8 items-center gap-1 rounded-[8px] border border-[#DCE6E8] px-2.5 text-[12px] font-medium text-[#4B5563] disabled:opacity-40"
+                  >
                     <ChevronLeft className="h-3.5 w-3.5" />
                     Previous
                   </button>
-                  <button type="button" className="flex h-8 w-8 items-center justify-center rounded-[8px] border border-[#0297A5] bg-[#E8F6F7] text-[12px] font-bold text-[#038593]">
-                    1
-                  </button>
-                  <button type="button" className="flex h-8 w-8 items-center justify-center rounded-[8px] border border-[#DCE6E8] text-[12px] font-medium text-[#4B5563]">
-                    2
-                  </button>
-                  <button type="button" className="flex h-8 w-8 items-center justify-center rounded-[8px] border border-[#DCE6E8] text-[12px] font-medium text-[#4B5563]">
-                    3
-                  </button>
-                  <span className="px-1 text-[12px] text-[#6B7280]">…</span>
-                  <button type="button" className="flex h-8 w-8 items-center justify-center rounded-[8px] border border-[#DCE6E8] text-[12px] font-medium text-[#4B5563]">
-                    26
-                  </button>
-                  <button type="button" className="inline-flex h-8 items-center gap-1 rounded-[8px] border border-[#DCE6E8] px-2.5 text-[12px] font-semibold text-[#038593]">
+                  {Array.from({ length: totalPages }, (_, i) => i + 1).map((pageNum) => (
+                    <button
+                      key={pageNum}
+                      type="button"
+                      onClick={() => setCurrentPage(pageNum)}
+                      className={`flex h-8 w-8 items-center justify-center rounded-[8px] border text-[12px] ${
+                        pageNum === safePage
+                          ? 'border-[#0297A5] bg-[#E8F6F7] font-bold text-[#038593]'
+                          : 'border-[#DCE6E8] font-medium text-[#4B5563]'
+                      }`}
+                    >
+                      {pageNum}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    disabled={safePage >= totalPages}
+                    onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                    className="inline-flex h-8 items-center gap-1 rounded-[8px] border border-[#DCE6E8] px-2.5 text-[12px] font-semibold text-[#038593] disabled:opacity-40"
+                  >
                     Next
                     <ChevronRight className="h-3.5 w-3.5" />
                   </button>
@@ -663,7 +781,10 @@ export const AuditLogDashboard: React.FC = () => {
                       <button
                         key={n}
                         type="button"
-                        onClick={() => setRowsPerPage(n)}
+                        onClick={() => {
+                          setRowsPerPage(n);
+                          setCurrentPage(1);
+                        }}
                         className={`rounded-[6px] px-2 py-0.5 text-[11.5px] font-semibold ${
                           rowsPerPage === n ? 'bg-[#E6F6F7] text-[#038593]' : 'text-[#4B5563]'
                         }`}
@@ -684,6 +805,12 @@ export const AuditLogDashboard: React.FC = () => {
           </div>
         </main>
       </div>
+
+      <AuditLogDetailModal
+        entryId={activeEntryId}
+        onClose={() => setActiveEntryId(null)}
+        onSelectEntry={(id) => setActiveEntryId(id)}
+      />
     </div>
   );
 };
